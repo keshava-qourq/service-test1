@@ -47,3 +47,27 @@ class Ticket(Base):
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="Open")
     requester_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class TicketMessage(Base):
+    """One message in a ticket's threaded history (US-009): ordered by `created_at`."""
+
+    __tablename__ = "ticket_messages"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    ticket_id: Mapped[str] = mapped_column(String(36), ForeignKey("tickets.id"), nullable=False)
+    author_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class Attachment(Base):
+    """A file attached to a ticket (US-009), stored in S3 and listed in its detail."""
+
+    __tablename__ = "attachments"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    ticket_id: Mapped[str] = mapped_column(String(36), ForeignKey("tickets.id"), nullable=False)
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    storage_key: Mapped[str] = mapped_column(String(512), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

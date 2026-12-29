@@ -123,6 +123,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tickets/{ticket_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Ticket */
+        get: operations["get_ticket_tickets__ticket_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -147,6 +164,16 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AttachmentResponse
+         * @description One file attached to a ticket, listed in its detail (AC-023).
+         */
+        AttachmentResponse: {
+            /** Id */
+            id: string;
+            /** Filename */
+            filename: string;
+        };
         /**
          * AuthUser
          * @description An authenticated account, never including the password. Shared by signup and login.
@@ -236,6 +263,52 @@ export interface components {
             subject: string;
             /** Description */
             description: string;
+        };
+        /**
+         * TicketDetailResponse
+         * @description GET /tickets/{id} success: the ticket's subject, description, status, attachments and
+         *     ordered message thread (AC-023).
+         */
+        TicketDetailResponse: {
+            /** Id */
+            id: string;
+            /** Subject */
+            subject: string;
+            /** Description */
+            description: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "Open" | "In Progress" | "Resolved" | "Closed";
+            /** Requesterid */
+            requesterId: string;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Attachments */
+            attachments: components["schemas"]["AttachmentResponse"][];
+            /** Messages */
+            messages: components["schemas"]["TicketMessageResponse"][];
+        };
+        /**
+         * TicketMessageResponse
+         * @description One message of a ticket's thread, with its author and when it was sent (AC-023).
+         */
+        TicketMessageResponse: {
+            /** Id */
+            id: string;
+            /** Authorid */
+            authorId: string;
+            /** Body */
+            body: string;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
         };
         /**
          * TicketResponse
@@ -579,6 +652,58 @@ export interface operations {
             };
             /** @description Sign in first, or your session has expired. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ticket_tickets__ticket_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticket_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketDetailResponse"];
+                };
+            };
+            /** @description Sign in first, or your session has expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description You may only view a ticket you raised. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such ticket. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

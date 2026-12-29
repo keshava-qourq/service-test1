@@ -334,6 +334,62 @@
         ]
       }
     },
+    "/tickets/{ticket_id}": {
+      "get": {
+        "tags": [
+          "Tickets"
+        ],
+        "summary": "Get Ticket",
+        "operationId": "get_ticket_tickets__ticket_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ticket_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Ticket Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketDetailResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first, or your session has expired."
+          },
+          "403": {
+            "description": "You may only view a ticket you raised."
+          },
+          "404": {
+            "description": "No such ticket."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -357,6 +413,25 @@
   },
   "components": {
     "schemas": {
+      "AttachmentResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "filename"
+        ],
+        "title": "AttachmentResponse",
+        "description": "One file attached to a ticket, listed in its detail (AC-023)."
+      },
       "AuthUser": {
         "properties": {
           "id": {
@@ -530,6 +605,98 @@
         ],
         "title": "TicketCreateRequest",
         "description": "POST /tickets body: the subject and description an end-user raises a ticket with.\n\nBoth must be non-empty (AC-016); attachments are optional and not modelled yet, as\nno endpoint of this story accepts files."
+      },
+      "TicketDetailResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "Open",
+              "In Progress",
+              "Resolved",
+              "Closed"
+            ],
+            "title": "Status"
+          },
+          "requesterId": {
+            "type": "string",
+            "title": "Requesterid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/AttachmentResponse"
+            },
+            "type": "array",
+            "title": "Attachments"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/TicketMessageResponse"
+            },
+            "type": "array",
+            "title": "Messages"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "subject",
+          "description",
+          "status",
+          "requesterId",
+          "createdAt",
+          "attachments",
+          "messages"
+        ],
+        "title": "TicketDetailResponse",
+        "description": "GET /tickets/{id} success: the ticket's subject, description, status, attachments and\nordered message thread (AC-023)."
+      },
+      "TicketMessageResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "authorId": {
+            "type": "string",
+            "title": "Authorid"
+          },
+          "body": {
+            "type": "string",
+            "title": "Body"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "authorId",
+          "body",
+          "createdAt"
+        ],
+        "title": "TicketMessageResponse",
+        "description": "One message of a ticket's thread, with its author and when it was sent (AC-023)."
       },
       "TicketResponse": {
         "properties": {

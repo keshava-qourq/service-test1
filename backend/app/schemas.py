@@ -130,3 +130,33 @@ class TicketResponse(ApiModel):
     status: TicketStatus
     requester_id: str
     created_at: datetime
+
+
+class AttachmentResponse(ApiModel):
+    """One file attached to a ticket, listed in its detail (AC-023)."""
+
+    id: str
+    filename: str
+
+
+class TicketMessageResponse(ApiModel):
+    """One message of a ticket's thread, with its author and when it was sent (AC-023)."""
+
+    id: str
+    author_id: str
+    body: str
+    created_at: datetime
+
+
+class TicketDetailResponse(ApiModel):
+    """GET /tickets/{id} success: the ticket's subject, description, status, attachments and
+    ordered message thread (AC-023)."""
+
+    id: str
+    subject: str
+    description: str
+    status: TicketStatus
+    requester_id: str
+    created_at: datetime
+    attachments: list[AttachmentResponse]
+    messages: list[TicketMessageResponse]
