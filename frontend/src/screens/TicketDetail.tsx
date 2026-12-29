@@ -8,9 +8,13 @@ import { brand } from "@/lib/brand";
 import { useNavigate } from "@/lib/navigate";
 import { api } from "@/api/client";
 
-const { Empty } = UI;
+const { Empty, Select, Button } = UI;
 
 const { FileText, AlertCircle, ArrowLeft } = Icons;
+
+// The four statuses an agent may move a ticket through (AC-029).
+const STATUSES = ["Open", "In Progress", "Resolved", "Closed"];
+const STATUS_SAVE_ERROR = "Could not change the status. Try again.";
 
 const tint = (hex, a) => {
   const h = hex.replace("#", "");
@@ -41,6 +45,21 @@ export default function Screen() {
   const [state, setState] = React.useState("loading");
   const [ticket, setTicket] = React.useState(null);
   const [errorMessage, setErrorMessage] = React.useState("");
+  const [viewerRole, setViewerRole] = React.useState(null);
+  const [statusDraft, setStatusDraft] = React.useState("");
+  const [statusSaving, setStatusSaving] = React.useState(false);
+  const [statusError, setStatusError] = React.useState("");
+  const [lastUpdatedAt, setLastUpdatedAt] = React.useState(null);
+
+  React.useEffect(() => {
+    let active = true;
+    api.GET("/auth/me").then(({ data }) => {
+      if (active && data) setViewerRole(data.role);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const load = React.useCallback(() => {
     if (!ticketId) {
@@ -67,6 +86,7 @@ export default function Screen() {
           return;
         }
         setTicket(data);
+        setStatusDraft(data.status);
         setState("ready");
       });
     return () => {
@@ -75,6 +95,27 @@ export default function Screen() {
   }, [ticketId]);
 
   React.useEffect(() => load(), [load]);
+
+  const saveStatus = () => {
+    setStatusSaving(true);
+    setStatusError("");
+    api
+      .PATCH("/tickets/{ticket_id}/status", {
+        params: { path: { ticket_id: ticket.id } },
+        body: { status: statusDraft },
+      })
+      .then(({ data, error }) => {
+        setStatusSaving(false);
+        if (error || !data) {
+          setStatusError(error?.detail ?? STATUS_SAVE_ERROR);
+          return;
+        }
+        setTicket((t) => ({ ...t, status: data.status }));
+        setLastUpdatedAt(data.updated_at);
+      });
+  };
+
+  const canChangeStatus = viewerRole === "agent" || viewerRole === "admin";
 
   const line = brand.primaryColor;
   const panel = {
@@ -158,6 +199,42 @@ export default function Screen() {
               >
                 Status: {ticket.status}
               </span>
+              {canChangeStatus ? (
+                <div className="flex flex-wrap items-center gap-3">
+                  <label
+                    htmlFor="ticket-status"
+                    className={label}
+                    style={{ color: brand.neutralColor }}
+                  >
+                    Change status
+                  </label>
+                  <Select
+                    id="ticket-status"
+                    aria-label="Change status"
+                    value={statusDraft}
+                    onChange={(e) => setStatusDraft(e.target.value)}
+                    options={STATUSES.map((s) => ({ value: s, label: s }))}
+                    className="w-44"
+                  />
+                  <Button
+                    type="button"
+                    onClick={saveStatus}
+                    disabled={statusSaving || statusDraft === ticket.status}
+                  >
+                    {statusSaving ? "Saving…" : "Save status"}
+                  </Button>
+                  {lastUpdatedAt ? (
+                    <span className="text-xs" style={{ color: brand.neutralColor }}>
+                      Last updated {lastUpdatedAt}
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+              {statusError ? (
+                <p role="alert" className="text-sm" style={{ color: brand.accentColor }}>
+                  {statusError}
+                </p>
+              ) : null}
             </header>
 
             <Section n="01" title="The request">

@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
@@ -6,7 +7,7 @@ import Screen from "./TicketDetail";
 import { api } from "@/api/client";
 import { apiError, apiOk } from "@/api/test-responses";
 
-vi.mock("@/api/client", () => ({ api: { GET: vi.fn(), POST: vi.fn() } }));
+vi.mock("@/api/client", () => ({ api: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn() } }));
 
 function renderScreen(ticketId = "TCK-2048") {
   return render(
@@ -14,6 +15,24 @@ function renderScreen(ticketId = "TCK-2048") {
       <Screen />
     </MemoryRouter>,
   );
+}
+
+const TICKET = {
+  id: "TCK-2048",
+  subject: "CSV export fails on invoices over 500 rows",
+  description: "Every invoice export above roughly 500 rows returns an empty file.",
+  status: "Open",
+  requester_id: "u_1",
+  created_at: "2026-12-22T09:14:00Z",
+  attachments: [],
+  messages: [],
+};
+
+function mockGetByPath({ me, ticket }) {
+  vi.mocked(api.GET).mockImplementation((path) => {
+    if (path === "/auth/me") return Promise.resolve(me);
+    return Promise.resolve(ticket);
+  });
 }
 
 beforeEach(() => {
@@ -105,5 +124,65 @@ describe("Ticket Detail", () => {
     renderScreen();
 
     expect(await screen.findByText("No such ticket.")).toBeInTheDocument();
+  });
+
+  it("[AC-029] lets an agent change the status and shows the new status and last-updated time", async () => {
+    mockGetByPath({
+      me: apiOk({ id: "u_agent", email: "agent@example.com", role: "agent", plan: "pro" }),
+      ticket: apiOk(TICKET),
+    });
+    // api.PATCH also types the unrelated /users/{user_id} update; cast past that overload
+    // so the stub can answer in the ticket-status shape this screen actually calls.
+    (
+      vi.mocked(api.PATCH) as unknown as { mockResolvedValue: (v: unknown) => void }
+    ).mockResolvedValue(
+      apiOk({ id: "TCK-2048", status: "In Progress", updated_at: "2026-12-29T10:00:00Z" }),
+    );
+
+    renderScreen();
+    await screen.findByText("CSV export fails on invoices over 500 rows");
+
+    await userEvent.selectOptions(screen.getByLabelText("Change status"), "In Progress");
+    await userEvent.click(screen.getByRole("button", { name: "Save status" }));
+
+    expect(await screen.findByText("Status: In Progress")).toBeInTheDocument();
+    expect(await screen.findByText("Last updated 2026-12-29T10:00:00Z")).toBeInTheDocument();
+    expect(vi.mocked(api.PATCH)).toHaveBeenCalledWith(
+      "/tickets/{ticket_id}/status",
+      expect.objectContaining({
+        params: { path: { ticket_id: "TCK-2048" } },
+        body: { status: "In Progress" },
+      }),
+    );
+  });
+
+  it("[AC-029] shows the server's error message when the status change is refused", async () => {
+    mockGetByPath({
+      me: apiOk({ id: "u_agent", email: "agent@example.com", role: "agent", plan: "pro" }),
+      ticket: apiOk(TICKET),
+    });
+    (
+      vi.mocked(api.PATCH) as unknown as { mockResolvedValue: (v: unknown) => void }
+    ).mockResolvedValue(apiError({ detail: "Not an allowed status." }, 422));
+
+    renderScreen();
+    await screen.findByText("CSV export fails on invoices over 500 rows");
+
+    await userEvent.selectOptions(screen.getByLabelText("Change status"), "Closed");
+    await userEvent.click(screen.getByRole("button", { name: "Save status" }));
+
+    expect(await screen.findByText("Not an allowed status.")).toBeInTheDocument();
+  });
+
+  it("[AC-030] an end-user sees the current status with no control to change it", async () => {
+    mockGetByPath({
+      me: apiOk({ id: "u_1", email: "user@example.com", role: "end-user", plan: "free" }),
+      ticket: apiOk(TICKET),
+    });
+
+    renderScreen();
+
+    expect(await screen.findByText("Status: Open")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Change status")).not.toBeInTheDocument();
   });
 });

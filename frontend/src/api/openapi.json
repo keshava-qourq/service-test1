@@ -455,6 +455,73 @@
         }
       }
     },
+    "/tickets/{ticket_id}/status": {
+      "patch": {
+        "tags": [
+          "Tickets"
+        ],
+        "summary": "Update Ticket Status",
+        "description": "AC-029: an agent or admin changes a ticket's status, advancing its last-updated\ntime; AC-030 makes the new status visible on every later read, by anyone allowed to\nview the ticket.",
+        "operationId": "update_ticket_status_tickets__ticket_id__status_patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ticket_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Ticket Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketStatusUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketStatusResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first, or your session has expired."
+          },
+          "403": {
+            "description": "Your role does not allow this action."
+          },
+          "404": {
+            "description": "No such ticket."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/tickets/{ticket_id}/replies": {
       "post": {
         "tags": [
@@ -891,6 +958,57 @@
         ],
         "title": "TicketResponse",
         "description": "POST /tickets success: the created ticket, Open and linked to its requester (AC-015)."
+      },
+      "TicketStatusResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "Open",
+              "In Progress",
+              "Resolved",
+              "Closed"
+            ],
+            "title": "Status"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "updatedAt"
+        ],
+        "title": "TicketStatusResponse",
+        "description": "PATCH /tickets/{id}/status success: the ticket's new status and when it changed\n(AC-029, AC-030)."
+      },
+      "TicketStatusUpdateRequest": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "Open",
+              "In Progress",
+              "Resolved",
+              "Closed"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "TicketStatusUpdateRequest",
+        "description": "PATCH /tickets/{id}/status body: the new lifecycle status (AC-029)."
       },
       "TicketSummary": {
         "properties": {

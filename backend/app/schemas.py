@@ -168,6 +168,21 @@ class ReplyCreateRequest(ApiModel):
     body: str = Field(min_length=1)
 
 
+class TicketStatusUpdateRequest(ApiModel):
+    """PATCH /tickets/{id}/status body: the new lifecycle status (AC-029)."""
+
+    status: TicketStatus
+
+
+class TicketStatusResponse(ApiModel):
+    """PATCH /tickets/{id}/status success: the ticket's new status and when it changed
+    (AC-029, AC-030)."""
+
+    id: str
+    status: TicketStatus
+    updated_at: datetime
+
+
 class TicketSummary(ApiModel):
     """One row of the ticket queue (AC-025): subject, requester, status and last-updated time."""
 

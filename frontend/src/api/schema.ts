@@ -146,6 +146,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tickets/{ticket_id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Ticket Status
+         * @description AC-029: an agent or admin changes a ticket's status, advancing its last-updated
+         *     time; AC-030 makes the new status visible on every later read, by anyone allowed to
+         *     view the ticket.
+         */
+        patch: operations["update_ticket_status_tickets__ticket_id__status_patch"];
+        trace?: never;
+    };
     "/tickets/{ticket_id}/replies": {
         parameters: {
             query?: never;
@@ -368,6 +390,36 @@ export interface components {
              * Format: date-time
              */
             createdAt: string;
+        };
+        /**
+         * TicketStatusResponse
+         * @description PATCH /tickets/{id}/status success: the ticket's new status and when it changed
+         *     (AC-029, AC-030).
+         */
+        TicketStatusResponse: {
+            /** Id */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "Open" | "In Progress" | "Resolved" | "Closed";
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+        };
+        /**
+         * TicketStatusUpdateRequest
+         * @description PATCH /tickets/{id}/status body: the new lifecycle status (AC-029).
+         */
+        TicketStatusUpdateRequest: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "Open" | "In Progress" | "Resolved" | "Closed";
         };
         /**
          * TicketSummary
@@ -780,6 +832,62 @@ export interface operations {
                 content?: never;
             };
             /** @description You may only view a ticket you raised. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such ticket. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_ticket_status_tickets__ticket_id__status_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticket_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TicketStatusUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketStatusResponse"];
+                };
+            };
+            /** @description Sign in first, or your session has expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Your role does not allow this action. */
             403: {
                 headers: {
                     [name: string]: unknown;

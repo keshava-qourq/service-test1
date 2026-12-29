@@ -37,6 +37,8 @@ from app.schemas import (
     TicketMessageResponse,
     TicketResponse,
     TicketStatus,
+    TicketStatusResponse,
+    TicketStatusUpdateRequest,
     TicketSummary,
 )
 from app.services import notify_reply, post_reply
@@ -221,6 +223,46 @@ def list_tickets(
         for ticket, requester_email in rows
     ]
     return TicketListResponse(items=items, total=total)
+
+
+@router.patch(
+    "/{ticket_id}/status",
+    dependencies=[Depends(require_roles(AGENT_ROLE, ADMIN_ROLE))],
+    responses={
+        **NOT_SIGNED_IN.response(),
+        **NOT_PERMITTED.response(),
+        **TICKET_NOT_FOUND.response(),
+    },
+)
+def update_ticket_status(
+    ticket_id: Annotated[str, Path()],
+    body: TicketStatusUpdateRequest,
+    session: Annotated[Session, Depends(get_db)],
+) -> TicketStatusResponse:
+    """AC-029: an agent or admin changes a ticket's status, advancing its last-updated
+    time; AC-030 makes the new status visible on every later read, by anyone allowed to
+    view the ticket."""
+    return set_ticket_status(ticket_id, body, session)
+
+
+def set_ticket_status(
+    ticket_id: str,
+    body: TicketStatusUpdateRequest,
+    session: Session,
+) -> TicketStatusResponse:
+    ticket = session.get(Ticket, ticket_id)
+    if ticket is None:
+        raise TICKET_NOT_FOUND.as_exception()
+
+    ticket.status = body.status
+    ticket.updated_at = datetime.now(UTC)
+    session.commit()
+
+    return TicketStatusResponse(
+        id=str(ticket.id),
+        status=ticket.status,
+        updated_at=ticket.updated_at,
+    )
 
 
 @router.post(
