@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.auth import USER_ROLE, ensure_user
+from app.models import User
 from app.seed import seed
 from tests.helpers import strong_password
 
@@ -180,6 +181,7 @@ def test_tc003_wrong_password_rejected_with_generic_message(client: TestClient) 
     detail = response.json()["detail"]
     assert detail
     assert "carol@example.com" not in detail
+    assert "carol" not in detail.lower()
 
 
 def test_tc004_login_with_unregistered_email_gives_same_generic_message(
@@ -206,13 +208,10 @@ def test_tc006_deactivated_account_login_rejected_with_distinct_message(
     client: TestClient, db_session: Session
 ) -> None:
     pw = strong_password()
-    ensure_user(
-        db_session,
-        email="erin@example.com",
-        password=pw,
-        role=USER_ROLE,
-        is_active=False,
-    )
+    ensure_user(db_session, email="erin@example.com", password=pw, role=USER_ROLE)
+    user = db_session.query(User).filter(User.email == "erin@example.com").one()
+    user.is_active = False
+    db_session.flush()
 
     response = client.post("/auth/login", json={"email": "erin@example.com", "password": pw})
 
