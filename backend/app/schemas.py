@@ -113,8 +113,8 @@ TicketStatus = Literal["Open", "In Progress", "Resolved", "Closed"]
 class TicketCreateRequest(ApiModel):
     """POST /tickets body: the subject and description an end-user raises a ticket with.
 
-    Both must be non-empty (AC-016); attachments are optional and not modelled yet, as
-    no endpoint of this story accepts files.
+    Both must be non-empty (AC-016). Attachments (AC-017, AC-018) travel alongside this
+    body as a multipart `files` field, so they are not modelled here as a pydantic field.
     """
 
     subject: str = Field(min_length=1)
@@ -137,6 +137,13 @@ class AttachmentResponse(ApiModel):
 
     id: str
     filename: str
+
+
+class AttachmentDownloadResponse(ApiModel):
+    """GET /attachments/{id}/download success: a time-limited S3 download URL (AC-019)."""
+
+    download_url: str
+    expires_at: datetime
 
 
 class TicketMessageResponse(ApiModel):
@@ -163,7 +170,11 @@ class TicketDetailResponse(ApiModel):
 
 
 class ReplyCreateRequest(ApiModel):
-    """POST /tickets/{id}/replies body: the agent's non-empty reply text (AC-027)."""
+    """POST /tickets/{id}/replies body: the agent's non-empty reply text (AC-027).
+
+    Attachments (AC-017, AC-018) travel alongside this body as a multipart `files`
+    field, so they are not modelled here as a pydantic field.
+    """
 
     body: str = Field(min_length=1)
 

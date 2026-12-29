@@ -177,15 +177,29 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Create Reply Endpoint */
+        post: operations["create_reply_endpoint_tickets__ticket_id__replies_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/attachments/{attachment_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
         /**
-         * Create Reply
-         * @description AC-027: an agent (or admin) posts a non-empty reply, appended to the ticket's
-         *     thread with their identity and a timestamp.
-         *
-         *     AC-028/NFR-009: saving the reply triggers a SendGrid notification to the ticket's
-         *     end-user; a notification failure is recorded but never loses or hides the reply.
+         * Download Attachment
+         * @description AC-019: a caller who may access the attachment's ticket (its requester, or an
+         *     agent/admin) gets a time-limited S3 download URL; anyone else is refused with 403.
          */
-        post: operations["create_reply_tickets__ticket_id__replies_post"];
+        get: operations["download_attachment_attachments__attachment_id__download_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -216,6 +230,19 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AttachmentDownloadResponse
+         * @description GET /attachments/{id}/download success: a time-limited S3 download URL (AC-019).
+         */
+        AttachmentDownloadResponse: {
+            /** Downloadurl */
+            downloadUrl: string;
+            /**
+             * Expiresat
+             * Format: date-time
+             */
+            expiresAt: string;
+        };
         /**
          * AttachmentResponse
          * @description One file attached to a ticket, listed in its detail (AC-023).
@@ -283,14 +310,6 @@ export interface components {
              * @default true
              */
             ok: boolean;
-        };
-        /**
-         * ReplyCreateRequest
-         * @description POST /tickets/{id}/replies body: the agent's non-empty reply text (AC-027).
-         */
-        ReplyCreateRequest: {
-            /** Body */
-            body: string;
         };
         /**
          * SignupRequest
@@ -802,6 +821,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description This file exceeds the maximum allowed size of 10 MB. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     get_ticket_tickets__ticket_id__get: {
@@ -912,7 +938,7 @@ export interface operations {
             };
         };
     };
-    create_reply_tickets__ticket_id__replies_post: {
+    create_reply_endpoint_tickets__ticket_id__replies_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -921,11 +947,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReplyCreateRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             201: {
@@ -951,6 +973,56 @@ export interface operations {
                 content?: never;
             };
             /** @description No such ticket. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description This file exceeds the maximum allowed size of 10 MB. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    download_attachment_attachments__attachment_id__download_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                attachment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttachmentDownloadResponse"];
+                };
+            };
+            /** @description Sign in first, or your session has expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description You may only download an attachment on a ticket you can access. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such attachment. */
             404: {
                 headers: {
                     [name: string]: unknown;

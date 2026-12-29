@@ -13,6 +13,39 @@ const { Button, Input, Label, Tabs, Empty, Table, THead, TBody, TR, TH, TD } = U
 
 const { Plus, Search, Check, X, FileText, Clock, Trash, Upload, AlertCircle, CheckCircle } = Icons;
 
+// AC-017/AC-018: only these types, up to this size, may be attached to a ticket or reply.
+const ALLOWED_EXTENSIONS = [".png", ".jpg", ".jpeg", ".pdf", ".docx"];
+const ALLOWED_MIME_TYPES = [
+  "image/png",
+  "image/jpeg",
+  "application/pdf",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+];
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+
+function attachmentRejectionMessage(filename) {
+  return (
+    filename +
+    " was not attached. Attach PNG, JPG, PDF or DOCX up to 10 MB. Your ticket can still be sent without it."
+  );
+}
+
+// Returns the rejection message for a file of a disallowed type or over the size limit,
+// or "" when the file may be attached (AC-017, AC-018).
+function validateAttachment(file) {
+  const ext = "." + (file.name.split(".").pop() || "").toLowerCase();
+  const typeAllowed = ALLOWED_MIME_TYPES.includes(file.type) || ALLOWED_EXTENSIONS.includes(ext);
+  if (!typeAllowed || file.size > MAX_ATTACHMENT_BYTES) {
+    return attachmentRejectionMessage(file.name);
+  }
+  return "";
+}
+
+function formatFileSize(bytes) {
+  if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+  return Math.max(1, Math.round(bytes / 1024)) + " KB";
+}
+
 // Dashboard & Tickets -- counts ledger, agent queue / own tickets, typo-tolerant search, raise a ticket.
 const USER = {
   name: "Dana Okonkwo",
@@ -32,19 +65,6 @@ const QUEUE_COLUMNS = [
   { key: "requester", label: "Requester" },
   { key: "status", label: "Status" },
   { key: "updated", label: "Last updated" },
-];
-
-const FILE_POOL = [
-  { filename: "sso-redirect-loop.png", size: "412 KB", ok: true },
-  { filename: "december-statement.pdf", size: "1.8 MB", ok: true },
-  {
-    filename: "screen-capture.mov",
-    size: "48.2 MB",
-    ok: false,
-    reason:
-      "screen-capture.mov was not attached. Attach PNG, JPG, PDF or DOCX up to 10 MB. Your ticket can still be sent without it.",
-  },
-  { filename: "network-log-nov.docx", size: "96 KB", ok: true },
 ];
 
 function lev(a, b) {
@@ -132,7 +152,6 @@ export default function Screen() {
   const [formOpen, setFormOpen] = React.useState(false);
   const [attachments, setAttachments] = React.useState([]);
   const [attachError, setAttachError] = React.useState("");
-  const [pool, setPool] = React.useState(0);
   const [queue, setQueue] = React.useState([]);
   const [queueState, setQueueState] = React.useState("loading"); // loading | ready | error
   const [flash, setFlash] = React.useState("");
@@ -217,22 +236,44 @@ export default function Screen() {
     setQuery("");
   }
 
-  function addFile() {
-    const f = FILE_POOL[pool % FILE_POOL.length];
-    setPool(pool + 1);
-    if (!f.ok) {
-      setAttachError(f.reason);
-      return;
+  // AC-017/AC-018: each selected file is validated before it is kept; a rejected file
+  // shows why, without blocking the rest of the form.
+  function handleFileChange(event) {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (files.length === 0) return;
+    let rejection = "";
+    const accepted = [];
+    for (const file of files) {
+      const problem = validateAttachment(file);
+      if (problem) {
+        rejection = problem;
+      } else if (
+        !attachments.some((f) => f.name === file.name) &&
+        !accepted.some((f) => f.name === file.name)
+      ) {
+        accepted.push(file);
+      }
     }
-    setAttachError("");
-    setAttachments((a) => (a.some((x) => x.filename === f.filename) ? a : a.concat([f])));
+    setAttachError(rejection);
+    if (accepted.length > 0) setAttachments((a) => a.concat(accepted));
   }
 
   async function createTicket(values) {
     setSubmitError("");
-    const { data, error } = await api.POST("/tickets", {
-      body: { subject: values.subject, description: values.description },
-    });
+    let result;
+    if (attachments.length > 0) {
+      const body = new FormData();
+      body.append("subject", values.subject);
+      body.append("description", values.description);
+      attachments.forEach((file) => body.append("files", file, file.name));
+      result = await api.POST("/tickets", { body });
+    } else {
+      result = await api.POST("/tickets", {
+        body: { subject: values.subject, description: values.description },
+      });
+    }
+    const { data, error } = result;
     if (error || !data) {
       setSubmitError("Something went wrong creating your ticket. Try again.");
       return;
@@ -432,24 +473,24 @@ export default function Screen() {
                 <ul className="mt-4 divide-y" style={{ borderColor: brand.primaryColor }}>
                   {attachments.map((f) => (
                     <li
-                      key={f.filename}
+                      key={f.name}
                       className="desk-in flex items-center justify-between gap-4 py-3 text-sm"
                     >
                       <span className="flex items-center gap-2">
                         <FileText size={15} aria-hidden="true" />
-                        {f.filename}
+                        {f.name}
                       </span>
                       <span className="flex items-center gap-4">
                         <span
                           style={{ fontVariantNumeric: "tabular-nums", color: brand.neutralColor }}
                         >
-                          {f.size}
+                          {formatFileSize(f.size)}
                         </span>
                         <button
                           type="button"
-                          aria-label={"Remove " + f.filename}
+                          aria-label={"Remove " + f.name}
                           onClick={() =>
-                            setAttachments(attachments.filter((x) => x.filename !== f.filename))
+                            setAttachments(attachments.filter((x) => x.name !== f.name))
                           }
                           className="p-2 focus:outline-none focus-visible:outline focus-visible:outline-[3px]"
                           style={{ outlineColor: brand.accentColor }}
@@ -470,14 +511,21 @@ export default function Screen() {
                   <span>{attachError}</span>
                 </p>
               )}
-              <Button
-                variant="secondary"
-                className="mt-4"
-                onClick={addFile}
-                style={{ borderRadius: 0 }}
+              <Label
+                htmlFor="raise-ticket-attachments"
+                className="mt-4 inline-flex w-fit cursor-pointer items-center gap-2 px-4 py-2 text-sm font-semibold"
+                style={{ border: "3px solid " + brand.primaryColor, borderRadius: 0 }}
               >
                 <Upload size={15} aria-hidden="true" /> Attach a file
-              </Button>
+              </Label>
+              <input
+                id="raise-ticket-attachments"
+                type="file"
+                multiple
+                accept={ALLOWED_EXTENSIONS.concat(ALLOWED_MIME_TYPES).join(",")}
+                onChange={handleFileChange}
+                className="sr-only"
+              />
             </div>
           </section>
         )}

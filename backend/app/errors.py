@@ -43,3 +43,20 @@ USER_NOT_FOUND = ApiError(status.HTTP_404_NOT_FOUND, "No such user.")
 TICKET_NOT_FOUND = ApiError(status.HTTP_404_NOT_FOUND, "No such ticket.")
 
 TICKET_ACCESS_DENIED = ApiError(status.HTTP_403_FORBIDDEN, "You may only view a ticket you raised.")
+
+FILE_TYPE_NOT_ALLOWED = ApiError(
+    status.HTTP_422_UNPROCESSABLE_ENTITY,
+    "This file type is not allowed. Allowed types: png, jpg, jpeg, gif, pdf, doc, docx, "
+    "txt, csv, zip.",
+)
+
+FILE_TOO_LARGE = ApiError(
+    status.HTTP_422_UNPROCESSABLE_ENTITY,
+    "This file exceeds the maximum allowed size of 10 MB.",
+)
+
+ATTACHMENT_NOT_FOUND = ApiError(status.HTTP_404_NOT_FOUND, "No such attachment.")
+
+ATTACHMENT_ACCESS_DENIED = ApiError(
+    status.HTTP_403_FORBIDDEN, "You may only download an attachment on a ticket you can access."
+)

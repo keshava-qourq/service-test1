@@ -25,7 +25,14 @@ from sqlalchemy.orm import Session
 
 from app.auth import ADMIN_ROLE, AGENT_ROLE, current_user, require_roles
 from app.database import get_db
-from app.errors import NOT_PERMITTED, NOT_SIGNED_IN, TICKET_ACCESS_DENIED, TICKET_NOT_FOUND
+from app.errors import (
+    FILE_TOO_LARGE,
+    FILE_TYPE_NOT_ALLOWED,
+    NOT_PERMITTED,
+    NOT_SIGNED_IN,
+    TICKET_ACCESS_DENIED,
+    TICKET_NOT_FOUND,
+)
 from app.integrations import amazon_s3
 from app.models import Attachment, Ticket, TicketMessage, User
 from app.schemas import (
@@ -41,7 +48,7 @@ from app.schemas import (
     TicketStatusUpdateRequest,
     TicketSummary,
 )
-from app.services import notify_reply, post_reply
+from app.services import notify_reply, post_reply, validate_attachment
 
 _STAFF_ROLES = {AGENT_ROLE, ADMIN_ROLE}
 
@@ -80,6 +87,32 @@ async def _parse_create_ticket_request(
         raise HTTPException(422, exc.errors()) from exc
 
 
+def _store_attachments(session: Session, ticket: Ticket, files: list[UploadFile]) -> None:
+    """Validates every upload, then stores each through the amazon_s3 seam and records
+    it as an Attachment.
+
+    AC-018: a disallowed file type or a file over the size limit is rejected
+    (FILE_TYPE_NOT_ALLOWED, FILE_TOO_LARGE) before anything is stored, so a request
+    with a bad file never half-saves one of several attachments; the caller can still
+    save the ticket or reply again without it.
+    """
+    reads = [(upload.filename, upload.file.read(), upload.content_type) for upload in files]
+    for filename, content, _content_type in reads:
+        validate_attachment(filename, len(content))
+    for filename, content, content_type in reads:
+        key = f"tickets/{ticket.id}/{filename}"
+        stored = amazon_s3.upload_document(key, content, content_type or "application/octet-stream")
+        session.add(
+            Attachment(
+                id=str(uuid4()),
+                ticket_id=ticket.id,
+                filename=filename or "attachment",
+                storage_key=stored["key"],
+                created_at=datetime.now(UTC),
+            )
+        )
+
+
 def create_ticket(
     body: TicketCreateRequest,
     user: User,
@@ -98,20 +131,7 @@ def create_ticket(
     )
     session.add(ticket)
     session.flush()
-    for upload in files or []:
-        content = upload.file.read()
-        content_type = upload.content_type or "application/octet-stream"
-        key = f"tickets/{ticket.id}/{upload.filename}"
-        stored = amazon_s3.upload_document(key, content, content_type)
-        session.add(
-            Attachment(
-                id=str(uuid4()),
-                ticket_id=ticket.id,
-                filename=upload.filename or "attachment",
-                storage_key=stored["key"],
-                created_at=datetime.now(UTC),
-            )
-        )
+    _store_attachments(session, ticket, files or [])
     session.flush()
     session.commit()
     return _to_response(ticket)
@@ -122,6 +142,8 @@ def create_ticket(
     status_code=201,
     responses={
         **NOT_SIGNED_IN.response(),
+        **FILE_TYPE_NOT_ALLOWED.response(),
+        **FILE_TOO_LARGE.response(),
     },
 )
 async def create_ticket_endpoint(
@@ -265,23 +287,37 @@ def set_ticket_status(
     )
 
 
-@router.post(
-    "/{ticket_id}/replies",
-    status_code=201,
-    responses={
-        **NOT_SIGNED_IN.response(),
-        **NOT_PERMITTED.response(),
-        **TICKET_NOT_FOUND.response(),
-    },
-)
+async def _parse_reply_request(request: Request) -> tuple[ReplyCreateRequest, list[UploadFile]]:
+    """Reads a JSON body or a multipart form that also carries file uploads (AC-017),
+    and validates the reply body either way."""
+    content_type = request.headers.get("content-type", "")
+    files: list[UploadFile] = []
+    if content_type.startswith("multipart/form-data"):
+        form = await request.form()
+        body = form.get("body", "")
+        files = [item for item in form.getlist("files") if isinstance(item, UploadFile)]
+        payload = {"body": body}
+    else:
+        payload = await request.json()
+    try:
+        return ReplyCreateRequest(**payload), files
+    except ValidationError as exc:
+        raise HTTPException(422, exc.errors()) from exc
+
+
 def create_reply(
-    ticket_id: Annotated[str, Path()],
+    ticket_id: str,
     body: ReplyCreateRequest,
-    user: Annotated[User, Depends(require_roles(AGENT_ROLE, ADMIN_ROLE))],
-    session: Annotated[Session, Depends(get_db)],
+    user: User,
+    session: Session,
+    files: list[UploadFile] | None = None,
 ) -> TicketMessageResponse:
     """AC-027: an agent (or admin) posts a non-empty reply, appended to the ticket's
     thread with their identity and a timestamp.
+
+    AC-017/AC-018: optional attachments are stored alongside the reply; a disallowed
+    file is rejected (before the reply is saved) without blocking the reply from being
+    saved without it.
 
     AC-028/NFR-009: saving the reply triggers a SendGrid notification to the ticket's
     end-user; a notification failure is recorded but never loses or hides the reply.
@@ -290,7 +326,9 @@ def create_reply(
     if ticket is None:
         raise TICKET_NOT_FOUND.as_exception()
 
+    _store_attachments(session, ticket, files or [])
     message = post_reply(session, ticket, user, body.body)
+    session.commit()
 
     requester = session.get(User, ticket.requester_id)
     if requester is not None:
@@ -302,3 +340,24 @@ def create_reply(
         body=message.body,
         created_at=message.created_at,
     )
+
+
+@router.post(
+    "/{ticket_id}/replies",
+    status_code=201,
+    responses={
+        **NOT_SIGNED_IN.response(),
+        **NOT_PERMITTED.response(),
+        **TICKET_NOT_FOUND.response(),
+        **FILE_TYPE_NOT_ALLOWED.response(),
+        **FILE_TOO_LARGE.response(),
+    },
+)
+async def create_reply_endpoint(
+    ticket_id: Annotated[str, Path()],
+    request: Request,
+    user: Annotated[User, Depends(require_roles(AGENT_ROLE, ADMIN_ROLE))],
+    session: Annotated[Session, Depends(get_db)],
+) -> TicketMessageResponse:
+    body, files = await _parse_reply_request(request)
+    return create_reply(ticket_id, body, user, session, files=files)

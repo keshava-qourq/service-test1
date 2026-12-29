@@ -186,6 +186,110 @@ describe("Raise a ticket", () => {
   });
 });
 
+describe("Ticket attachments", () => {
+  it("[AC-017] attaches an allowed file and sends it to the server alongside the ticket", async () => {
+    vi.mocked(api.POST).mockResolvedValue(
+      apiOk(
+        {
+          id: "TCK-4001",
+          subject: "Printer offline",
+          description: "The third-floor printer stopped responding this morning.",
+          status: "Open",
+          requester_id: "u_1",
+          created_at: "2026-12-29T10:06:00Z",
+        },
+        201,
+      ),
+    );
+
+    renderScreen();
+    await openForm();
+
+    const file = new File(["image-bytes"], "screenshot.png", { type: "image/png" });
+    await userEvent.upload(screen.getByLabelText("Attach a file"), file);
+
+    expect(await screen.findByText("screenshot.png")).toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText("Subject *"), "Printer offline");
+    await userEvent.type(
+      screen.getByLabelText("Description *"),
+      "The third-floor printer stopped responding this morning.",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Send to the queue" }));
+
+    expect(await screen.findByText(/TCK-4001 is open/)).toBeInTheDocument();
+
+    const call = vi.mocked(api.POST).mock.calls[0];
+    expect(call[0]).toBe("/tickets");
+    const body = call[1].body as unknown as FormData;
+    expect(body).toBeInstanceOf(FormData);
+    expect(body.get("subject")).toBe("Printer offline");
+    expect((body.getAll("files")[0] as File).name).toBe("screenshot.png");
+  });
+
+  it("[AC-018] rejects a disallowed file type with a message explaining the limit, and still submits the ticket without it", async () => {
+    vi.mocked(api.POST).mockResolvedValue(
+      apiOk(
+        {
+          id: "TCK-4002",
+          subject: "Printer offline",
+          description: "The third-floor printer stopped responding this morning.",
+          status: "Open",
+          requester_id: "u_1",
+          created_at: "2026-12-29T10:06:00Z",
+        },
+        201,
+      ),
+    );
+
+    renderScreen();
+    await openForm();
+
+    const file = new File(["video-bytes"], "screen-capture.mov", { type: "video/quicktime" });
+    await userEvent.upload(screen.getByLabelText("Attach a file"), file, { applyAccept: false });
+
+    expect(
+      await screen.findByText(
+        "screen-capture.mov was not attached. Attach PNG, JPG, PDF or DOCX up to 10 MB. Your ticket can still be sent without it.",
+      ),
+    ).toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText("Subject *"), "Printer offline");
+    await userEvent.type(
+      screen.getByLabelText("Description *"),
+      "The third-floor printer stopped responding this morning.",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Send to the queue" }));
+
+    expect(await screen.findByText(/TCK-4002 is open/)).toBeInTheDocument();
+    expect(vi.mocked(api.POST)).toHaveBeenCalledWith(
+      "/tickets",
+      expect.objectContaining({
+        body: {
+          subject: "Printer offline",
+          description: "The third-floor printer stopped responding this morning.",
+        },
+      }),
+    );
+  });
+
+  it("[AC-018] rejects a file over the size limit with a message explaining the limit", async () => {
+    renderScreen();
+    await openForm();
+
+    const file = new File(["x"], "december-statement.pdf", { type: "application/pdf" });
+    Object.defineProperty(file, "size", { value: 11 * 1024 * 1024 });
+    await userEvent.upload(screen.getByLabelText("Attach a file"), file);
+
+    expect(
+      await screen.findByText(
+        "december-statement.pdf was not attached. Attach PNG, JPG, PDF or DOCX up to 10 MB. Your ticket can still be sent without it.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("december-statement.pdf")).not.toBeInTheDocument();
+  });
+});
+
 describe("My tickets list", () => {
   it("[AC-020] shows only my own tickets with subject, status and last-updated, most recently updated first", async () => {
     vi.mocked(api.GET).mockResolvedValue(

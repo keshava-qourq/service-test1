@@ -9,10 +9,12 @@ failure is recorded as a NotificationFailure row instead of being raised.
 
 import os
 from datetime import UTC, datetime
+from pathlib import Path
 from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
+from app.errors import FILE_TOO_LARGE, FILE_TYPE_NOT_ALLOWED
 from app.integrations import sendgrid
 from app.models import NotificationFailure, Ticket, TicketMessage, User
 
@@ -21,10 +23,38 @@ SERVICES = {
     "meilisearch": "MEILI_URL",
 }
 
+# AC-017/AC-018: a file attached to a ticket or reply is stored only when its type is
+# allowed and it is within the size limit; otherwise it is rejected with a message
+# that names the limit, without blocking the ticket or reply from being saved without
+# it.
+ALLOWED_ATTACHMENT_EXTENSIONS = {
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".pdf",
+    ".doc",
+    ".docx",
+    ".txt",
+    ".csv",
+    ".zip",
+}
+MAX_ATTACHMENT_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB
+
 
 def configured_services() -> dict[str, bool]:
     """Each service mapped to whether its connection variable is set."""
     return {name: bool(os.getenv(var)) for name, var in SERVICES.items()}
+
+
+def validate_attachment(filename: str | None, size: int) -> None:
+    """AC-018: reject a disallowed file type (FILE_TYPE_NOT_ALLOWED) or a file over the
+    size limit (FILE_TOO_LARGE); both name the limit in their message."""
+    extension = Path(filename or "").suffix.lower()
+    if extension not in ALLOWED_ATTACHMENT_EXTENSIONS:
+        raise FILE_TYPE_NOT_ALLOWED.as_exception()
+    if size > MAX_ATTACHMENT_SIZE_BYTES:
+        raise FILE_TOO_LARGE.as_exception()
 
 
 def post_reply(session: Session, ticket: Ticket, author: User, body: str) -> TicketMessage:

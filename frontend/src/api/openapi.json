@@ -310,6 +310,9 @@
           },
           "401": {
             "description": "Sign in first, or your session has expired."
+          },
+          "422": {
+            "description": "This file exceeds the maximum allowed size of 10 MB."
           }
         }
       },
@@ -527,9 +530,8 @@
         "tags": [
           "Tickets"
         ],
-        "summary": "Create Reply",
-        "description": "AC-027: an agent (or admin) posts a non-empty reply, appended to the ticket's\nthread with their identity and a timestamp.\n\nAC-028/NFR-009: saving the reply triggers a SendGrid notification to the ticket's\nend-user; a notification failure is recorded but never loses or hides the reply.",
-        "operationId": "create_reply_tickets__ticket_id__replies_post",
+        "summary": "Create Reply Endpoint",
+        "operationId": "create_reply_endpoint_tickets__ticket_id__replies_post",
         "security": [
           {
             "HTTPBearer": []
@@ -546,16 +548,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ReplyCreateRequest"
-              }
-            }
-          }
-        },
         "responses": {
           "201": {
             "description": "Successful Response",
@@ -575,6 +567,56 @@
           },
           "404": {
             "description": "No such ticket."
+          },
+          "422": {
+            "description": "This file exceeds the maximum allowed size of 10 MB."
+          }
+        }
+      }
+    },
+    "/attachments/{attachment_id}/download": {
+      "get": {
+        "tags": [
+          "Attachments"
+        ],
+        "summary": "Download Attachment",
+        "description": "AC-019: a caller who may access the attachment's ticket (its requester, or an\nagent/admin) gets a time-limited S3 download URL; anyone else is refused with 403.",
+        "operationId": "download_attachment_attachments__attachment_id__download_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Attachment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentDownloadResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first, or your session has expired."
+          },
+          "403": {
+            "description": "You may only download an attachment on a ticket you can access."
+          },
+          "404": {
+            "description": "No such attachment."
           },
           "422": {
             "description": "Validation Error",
@@ -612,6 +654,26 @@
   },
   "components": {
     "schemas": {
+      "AttachmentDownloadResponse": {
+        "properties": {
+          "downloadUrl": {
+            "type": "string",
+            "title": "Downloadurl"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expiresat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "downloadUrl",
+          "expiresAt"
+        ],
+        "title": "AttachmentDownloadResponse",
+        "description": "GET /attachments/{id}/download success: a time-limited S3 download URL (AC-019)."
+      },
       "AttachmentResponse": {
         "properties": {
           "id": {
@@ -744,21 +806,6 @@
         "type": "object",
         "title": "LogoutResponse",
         "description": "POST /auth/logout success: confirms the current session was ended."
-      },
-      "ReplyCreateRequest": {
-        "properties": {
-          "body": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Body"
-          }
-        },
-        "type": "object",
-        "required": [
-          "body"
-        ],
-        "title": "ReplyCreateRequest",
-        "description": "POST /tickets/{id}/replies body: the agent's non-empty reply text (AC-027)."
       },
       "SignupRequest": {
         "properties": {

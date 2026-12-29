@@ -26,3 +26,22 @@ def upload_document(key: str, content: bytes, content_type: str) -> dict:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
     return {"key": key, "size": len(content)}
+
+
+def generate_download_url(key: str, expires_seconds: int) -> str:
+    """Return a time-limited URL to download a stored file.
+
+    With S3_BUCKET set, a real presigned S3 URL; otherwise (tests, a laptop) a URL
+    under MEDIA_ROOT's local file, so the app works either way.
+    """
+    bucket = os.getenv("S3_BUCKET")
+    if bucket:
+        import boto3
+
+        client = boto3.client("s3", region_name=os.getenv("AWS_REGION"))
+        return client.generate_presigned_url(
+            "get_object",
+            Params={"Bucket": bucket, "Key": key},
+            ExpiresIn=expires_seconds,
+        )
+    return f"file://{Path(os.getenv('MEDIA_ROOT', './media')) / key}"
