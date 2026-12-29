@@ -22,9 +22,15 @@ def _login(client: TestClient, db_session: Session, email: str, role: str) -> No
     client.headers["Authorization"] = f"Bearer {response.json()['token']}"
 
 
-def _create_ticket_700(client: TestClient, db_session: Session) -> str:
-    """ticket-700, raised by alice.enduser@example.com, with status Open."""
+def _create_ticket_700(client: TestClient, db_session: Session) -> tuple[str, str]:
+    """ticket-700, raised by alice.enduser@example.com, with status Open.
+
+    Returns the ticket id and the bearer token alice signed in with, so a test can
+    switch back to her later without registering her account a second time with a
+    fresh (and so non-matching) password.
+    """
     _login(client, db_session, "alice.enduser@example.com", USER_ROLE)
+    alice_token = client.headers["Authorization"]
     created = client.post(
         "/tickets",
         json={
@@ -34,13 +40,13 @@ def _create_ticket_700(client: TestClient, db_session: Session) -> str:
     )
     assert created.status_code == 201, created.text
     assert created.json()["status"] == "Open"
-    return created.json()["id"]
+    return created.json()["id"], alice_token
 
 
 def test_tc075_agent_changes_ticket_status_and_last_updated_time_advances(
     client: TestClient, db_session: Session
 ) -> None:
-    ticket_id = _create_ticket_700(client, db_session)
+    ticket_id, _alice_token = _create_ticket_700(client, db_session)
     _login(client, db_session, "sam.agent@example.com", AGENT_ROLE)
 
     first = client.patch(f"/tickets/{ticket_id}/status", json={"status": "In Progress"})
@@ -67,7 +73,7 @@ def test_tc075_agent_changes_ticket_status_and_last_updated_time_advances(
 def test_tc076_status_change_rejected_for_an_invalid_status_value(
     client: TestClient, db_session: Session
 ) -> None:
-    ticket_id = _create_ticket_700(client, db_session)
+    ticket_id, _alice_token = _create_ticket_700(client, db_session)
     _login(client, db_session, "sam.agent@example.com", AGENT_ROLE)
 
     response = client.patch(f"/tickets/{ticket_id}/status", json={"status": "Pending"})
@@ -93,7 +99,7 @@ def test_tc077_status_change_rejected_for_a_ticket_that_does_not_exist(
 def test_tc078_end_user_cannot_change_a_tickets_status(
     client: TestClient, db_session: Session
 ) -> None:
-    ticket_id = _create_ticket_700(client, db_session)
+    ticket_id, _alice_token = _create_ticket_700(client, db_session)
     # alice.enduser@example.com is already signed in from ticket creation.
 
     response = client.patch(f"/tickets/{ticket_id}/status", json={"status": "Closed"})
@@ -109,7 +115,7 @@ def test_tc078_end_user_cannot_change_a_tickets_status(
 def test_tc080_status_change_rejected_when_the_status_field_is_missing(
     client: TestClient, db_session: Session
 ) -> None:
-    ticket_id = _create_ticket_700(client, db_session)
+    ticket_id, _alice_token = _create_ticket_700(client, db_session)
     _login(client, db_session, "sam.agent@example.com", AGENT_ROLE)
 
     response = client.patch(f"/tickets/{ticket_id}/status", json={})
@@ -125,14 +131,14 @@ def test_tc080_status_change_rejected_when_the_status_field_is_missing(
 def test_tc081_unauthenticated_caller_cannot_change_ticket_status(
     client: TestClient, db_session: Session
 ) -> None:
-    ticket_id = _create_ticket_700(client, db_session)
+    ticket_id, alice_token = _create_ticket_700(client, db_session)
     del client.headers["Authorization"]
 
     response = client.patch(f"/tickets/{ticket_id}/status", json={"status": "Closed"})
 
     assert response.status_code == 401, response.text
 
-    _login(client, db_session, "alice.enduser@example.com", USER_ROLE)
+    client.headers["Authorization"] = alice_token
     detail = client.get(f"/tickets/{ticket_id}")
 
     assert detail.status_code == 200, detail.text
@@ -142,12 +148,12 @@ def test_tc081_unauthenticated_caller_cannot_change_ticket_status(
 def test_tc082_end_user_sees_the_current_status_after_an_agent_changes_it(
     client: TestClient, db_session: Session
 ) -> None:
-    ticket_id = _create_ticket_700(client, db_session)
+    ticket_id, alice_token = _create_ticket_700(client, db_session)
     _login(client, db_session, "sam.agent@example.com", AGENT_ROLE)
     changed = client.patch(f"/tickets/{ticket_id}/status", json={"status": "Resolved"})
     assert changed.status_code == 200, changed.text
 
-    _login(client, db_session, "alice.enduser@example.com", USER_ROLE)
+    client.headers["Authorization"] = alice_token
 
     detail = client.get(f"/tickets/{ticket_id}")
 
