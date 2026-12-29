@@ -1,6 +1,7 @@
 # Service-test1
 
 Build a help desk web app with a paid plan.
+
 - Users sign up, log in and create support tickets. Store data in PostgreSQL.
 - Admins upload help documents (PDF, DOCX). Store the files in Amazon S3.
 - Process each upload in the background with a Redis queue. Show Processing, Ready or Failed.
