@@ -5,7 +5,14 @@ generated route returns until it has been implemented. Every model is an ApiMode
 so its JSON uses camelCase names (app/api_model.py).
 """
 
+from pydantic import Field
+
 from app.api_model import ApiModel
+
+# A pragmatic email format check: local part, "@", a domain with a dot. Plain `str`
+# rather than pydantic's `EmailStr` because that type needs the `email-validator`
+# package, which this project does not depend on.
+_EMAIL_PATTERN = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
 
 
 class StubResponse(ApiModel):
@@ -21,12 +28,24 @@ class StubResponse(ApiModel):
     detail: str = "Scaffolded from the approved API spec; no behaviour yet."
 
 
-class UserCreate(ApiModel):
-    email: str
-    role: str
+class SignupRequest(ApiModel):
+    """POST /auth/signup body: the email and password a prospective user chooses."""
+
+    email: str = Field(pattern=_EMAIL_PATTERN)
+    password: str = Field(min_length=8)
 
 
-class UserRead(ApiModel):
+class SignupUser(ApiModel):
+    """The account POST /auth/signup created, never including the password."""
+
     id: str
     email: str
     role: str
+    plan: str
+
+
+class SignupResponse(ApiModel):
+    """POST /auth/signup success: a bearer token (the user is signed in) and the account."""
+
+    token: str
+    user: SignupUser

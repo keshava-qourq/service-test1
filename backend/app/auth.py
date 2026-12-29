@@ -28,7 +28,8 @@ from app.database import get_db
 from app.models import User
 
 ADMIN_ROLE = "admin"
-USER_ROLE = "user"
+USER_ROLE = "end-user"
+FREE_PLAN = "Free"
 TOKEN_LIFETIME = timedelta(hours=12)
 
 _ALGORITHM = "HS256"
@@ -74,7 +75,9 @@ def find_user(session: Session, email: str) -> User | None:
     return session.scalars(select(User).where(User.email == email)).first()
 
 
-def ensure_user(session: Session, *, email: str, password: str, role: str) -> bool:
+def ensure_user(
+    session: Session, *, email: str, password: str, role: str, plan: str = FREE_PLAN
+) -> bool:
     """Create the user unless one with this email exists. True when it was created."""
     if find_user(session, email) is not None:
         return False
@@ -82,6 +85,7 @@ def ensure_user(session: Session, *, email: str, password: str, role: str) -> bo
         "email": email,
         "password_hash": hash_password(password),
         "role": role,
+        "plan": plan,
     }
     if _KEY_COLUMN.type.python_type is str:
         values[_KEY] = str(uuid4())

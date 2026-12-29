@@ -1,0 +1,27 @@
+"""API error codes: one constant per error an endpoint can return.
+
+Each constant pairs the HTTP status code with a short message. A route declares its
+errors in `responses=` (`error.response()`) so the OpenAPI document lists them; the
+handler that implements the route raises them with `raise error.as_exception()`.
+"""
+
+from dataclasses import dataclass
+
+from fastapi import HTTPException, status
+
+
+@dataclass(frozen=True)
+class ApiError:
+    status_code: int
+    message: str
+
+    def as_exception(self) -> HTTPException:
+        return HTTPException(self.status_code, self.message)
+
+    def response(self) -> dict[int, dict[str, str]]:
+        return {self.status_code: {"description": self.message}}
+
+
+EMAIL_ALREADY_REGISTERED = ApiError(
+    status.HTTP_409_CONFLICT, "This email address is already registered."
+)
