@@ -5,120 +5,116 @@
 <!-- sdlc:auto:start narrative -->
 ## Summary
 
-### REQ-STACK-001 · approved · source: requirements:stack
+### REQ-STACK · approved · source: requirements:technology-stack
 
-Product owner approved a fixed technology stack; the design must not substitute alternatives.
+Product owner approved a fixed technology stack: FastAPI backend, AWS cloud, PostgreSQL 16 database, React 19 frontend. Design must use exactly these, no substitutions.
 
-- Backend: FastAPI 0.115 — Python ecosystem is strongest for embeddings/vector search/AI SDKs; gives clean ticket/agent/admin APIs at a few-hundred-user scale.
-- Cloud: AWS — S3 already holds uploaded PDFs/DOCX, so hosting app+DB+files in one AWS account gives one bill and one set of security controls for PII in tickets/documents; scales past the target need.
-- Database: PostgreSQL 16 — holds relational data (users, roles, tickets, threaded replies, plan status, document records) and document embeddings via pgvector in the same database (one backup, no separate vector DB).
-- Frontend: React 19 — handles live-updating screens: ticket inbox, threaded conversation, admin upload area with Processing/Ready/Failed states, and chat-style AI assistant.
+- Backend: FastAPI 0.115 -- chosen because the core work (queueing uploads, local embeddings, pgvector, Anthropic calls) is strongest in Python; gives clean ticket/agent/admin APIs; fits few-hundred-user scale.
+- Cloud: AWS -- keeps S3 files, database and app in one account/bill/security-control set for a single-company tool with PII; scales well past current needs.
+- Database: PostgreSQL 16 -- holds relational data (users, roles, tickets, replies, plan status, documents) and embeddings via pgvector in the same database, avoiding a separate vector store.
+- Frontend: React 19 -- handles the live-updating ticket inbox, threaded view, admin Processing/Ready/Failed states and chat assistant; platform default for this interface style.
 
-### REQ-SVC-001 · approved · source: requirements:services
+### REQ-SERVICES · approved · source: requirements:services
 
-Eight runtime services/integrations approved for the build, each with its required credentials.
+Eight runtime services approved, each with a stated purpose, covering vector storage, background processing, search, file storage, AI, embeddings, email and payments.
 
-- Vector store: pgvector in PostgreSQL (known) — stores help-document embeddings for retrieval, no separate search engine.
-- Queue: Redis (container redis:7-alpine) — backs document processing (Processing→Ready/Failed) and caches dashboard counts.
-- Search: Meilisearch (container getmeili/meilisearch:v1.10.3) — typo-tolerant ticket keyword search.
-- File storage: Amazon S3 (saas; env AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION, S3_BUCKET) — durable storage for uploaded documents and attachments.
-- AI provider: Anthropic/Claude (saas; env ANTHROPIC_API_KEY) — answers questions over Ready documents, with source shown.
-- Embeddings: local model on the server (known) — document text never leaves the company server, matching PII sensitivity.
-- Email: SendGrid (saas; env SENDGRID_API_KEY) — emails end-user on agent reply.
-- Payments: Stripe (saas; env STRIPE_SECRET_KEY) — Free-to-Pro upgrade via Stripe Checkout in test mode; card data stays with Stripe.
-Full credential list: ANTHROPIC_API_KEY, AWS_ACCESS_KEY_ID, AWS_REGION, AWS_SECRET_ACCESS_KEY, REDIS_URL, S3_BUCKET, SENDGRID_API_KEY, STRIPE_SECRET_KEY.
+- Vector store: pgvector (in PostgreSQL) -- stores document embeddings for assistant retrieval, no separate search engine.
+- Queue: Redis (redis:7-alpine) -- runs document processing in background (Processing/Ready/Failed) and caches dashboard counts.
+- Search: Meilisearch (getmeili/meilisearch:v1.10.3) -- typo-tolerant keyword search over tickets.
+- File storage: Amazon S3 (saas; env AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION, S3_BUCKET) -- durable storage for help documents and ticket attachments.
+- AI provider: Anthropic (Claude) (saas; env ANTHROPIC_API_KEY) -- answers Pro users' questions with source passages.
+- Embeddings: local model (on server) -- turns documents into vectors without sending text to an external service, matching PII-sensitivity choice.
+- Email: SendGrid (saas; env SENDGRID_API_KEY) -- emails end-user when an agent replies.
+- Payments: Stripe (saas; env STRIPE_SECRET_KEY) -- Free-to-Pro upgrade via Stripe Checkout test mode, keeping card data out of the app.
 
-### REQ-SCOPE-001 · approved · source: requirements:scope
+### REQ-SCOPE · approved · source: requirements:scope
 
-Lightweight delivery scope (v1) covering core help-desk, document and AI-assistant capabilities, with several explicitly accepted-risk exclusions.
+Lightweight delivery scope, requirements version 1. Capabilities in scope cover accounts, tickets, dashboard, REST APIs and basic documentation; no out-of-scope list was provided in this input.
 
-In scope: email/password sign-up and login; raise a support ticket with subject and description; view/list own tickets; ticket detail with status and threaded messages; ticket count dashboard; ticket and user REST APIs; basic setup/usage documentation; standard statuses (Open/In Progress/Resolved/Closed); optional file attachments on a ticket.
-Out of scope / accepted risk (per NFRs): load testing at scale beyond a few hundred users (NFR-013); no industry-specific compliance regime such as HIPAA/PCI addressed (NFR-014); web application only, no native mobile/desktop app (NFR-015); single tenant, no per-company data isolation (NFR-016).
+In scope: email/password sign-up and login; raise a support ticket with subject and description; view and list own tickets; ticket detail view with status and threaded history; ticket count dashboard; ticket and user REST APIs; basic setup and usage documentation; standard ticket statuses (Open/In Progress/Resolved/Closed); optional file attachments on a ticket. Required API keys: ANTHROPIC_API_KEY, AWS_ACCESS_KEY_ID, AWS_REGION, AWS_SECRET_ACCESS_KEY, REDIS_URL, S3_BUCKET, SENDGRID_API_KEY, STRIPE_SECRET_KEY.
 
-**Related:** NFR-013, NFR-014, NFR-015, NFR-016
+### REQ-FEAT-SIGNIN · approved · source: requirements:feature:Sign-in & accounts
 
-### REQ-FEAT-SIGNIN · approved · source: requirements:Sign-in & accounts
+Covers account creation, login, logout/session expiry, role-based access restriction, and admin user management across three roles.
 
-Account creation, login/logout with session expiry, role-based access restriction, and admin management of users.
-
-- Sign up with email and password: creates a Free-plan end-user account and signs the user in; duplicate email is refused with a clear message.
-- Log in: email+password login to dashboard; wrong password shows a generic invalid-credentials message; deactivated account is told it is not active.
-- Log out and session expiry: logout ends the session immediately; a configured inactivity period expires the session, requiring re-login.
-- Restrict features by role: three roles (end-user, support agent, admin); end-users cannot reach agent/admin areas, agents cannot reach admin-only actions, unauthenticated requests go to log in.
-- Admin manages users: admin views users (email, role, active status), changes role or deactivates; role changes apply on next request, deactivation stops login and ends current access.
+- Sign up with email and password: new account gets end-user role on Free plan and is signed in; duplicate email is refused with a clear message.
+- Log in: correct credentials reach the dashboard; wrong password shows a generic invalid-credentials message; deactivated account is told it is not active.
+- Log out and session expiry: logout ends session immediately; inactivity beyond a configured period expires the session.
+- Restrict features by role: pages/actions permitted only for allowed roles (end-user, agent, admin); end-users blocked from agent/admin areas, agents blocked from admin-only actions, unauthenticated requests sent to log in.
+- Admin manages users: admin views users (email, role, active status), changes a user's role (effective next request), or deactivates a user (stops login, ends current access).
 
 **Related:** NFR-001, NFR-002, NFR-003, NFR-004
 
-### REQ-FEAT-TICKETS · approved · source: requirements:Support tickets
+### REQ-FEAT-TICKETS · approved · source: requirements:feature:Support tickets
 
-Full ticket lifecycle: creation with attachments, listing, threaded detail, agent queue/filter/reply/status changes, and reply email notification.
+Covers raising tickets, attachments, listing, threaded detail view, agent queue/filtering, agent replies and status changes, and reply-triggered email.
 
-- Raise a support ticket: non-empty subject/description required; saved as Open, linked to user, timestamped; empty fields show a validation message and save nothing.
-- Attach files to a ticket: allowed-type/size files attach on ticket or reply as downloadable; disallowed/oversize files are rejected with an explanatory message without blocking the ticket/reply.
-- View and list my own tickets: end-user sees only own tickets (subject, status, last-updated), newest first, paginated; empty state invites raising a ticket.
-- Ticket detail with threaded history: subject, description, status, attachments and ordered message thread with author/timestamp; end-users denied access to tickets they didn't raise.
+- Raise a support ticket: non-empty subject/description required; saved as Open, linked to user, timestamped; empty fields show validation message and nothing saved.
+- Attach files: one or more allowed-type files within size limit stored as downloadable attachments; disallowed/oversize files rejected with a message but do not block the ticket/reply.
+- View and list my own tickets: own tickets only, subject/status/last-updated, most recent first, paginated at a fixed page size; empty-state message when none.
+- Ticket detail with threaded history: subject, description, status, attachments, ordered message thread with author/timestamp; end-user denied access to tickets they did not raise.
 - Agent views and filters tickets: queue shows all tickets (subject, requester, status, last-updated); filterable by status.
-- Agent replies to a ticket: non-empty reply appended with agent identity/timestamp, visible to end-user; triggers email notification.
-- Agent changes ticket status: to Open/In Progress/Resolved/Closed; updates shown status and last-updated time; no email sent for status changes.
-- Email end-user on agent reply: SendGrid emails the end-user referencing the ticket; only for agent-reply events, not other ticket events.
+- Agent replies: non-empty reply appended with identity/timestamp, visible to end-user; triggers email notification.
+- Agent changes status: Open/In Progress/Resolved/Closed, updates status and last-updated time; no email sent for status changes.
+- Email end-user on agent reply: SendGrid emails the end-user referencing the ticket, only for agent-reply events.
 
 **Related:** NFR-005, NFR-007, NFR-009
 
-### REQ-FEAT-SEARCH · approved · source: requirements:Ticket search
+### REQ-FEAT-SEARCH · approved · source: requirements:feature:Ticket search
 
-End-users search their own tickets by keyword with typo-tolerant matching via Meilisearch.
+End-users can search their own tickets by keyword with typo-tolerant matching.
 
-Search is scoped to the requesting end-user's own tickets only; a minor typo still returns the intended matches; no matches shows an empty-state message and never surfaces other users' tickets.
+Search scoped only to the user's own tickets; typo-tolerant matching still returns results for a mistyped word; empty-state message and no other users' tickets shown when nothing matches.
 
 **Related:** NFR-005, NFR-013
 
-### REQ-FEAT-DASHBOARD · approved · source: requirements:Dashboard
+### REQ-FEAT-DASHBOARD · approved · source: requirements:feature:Dashboard
 
-Ticket count dashboard scoped by role and served from Redis cache.
+A ticket-count dashboard broken down by status, scoped by role, served from cache.
 
-End-user sees counts of only their own tickets by status; agent/admin see counts of all tickets. Counts are served from the Redis cache within the cache window and recomputed after it expires or tickets change.
+End-user sees counts of own tickets; agent/admin sees counts of all tickets. Counts served from cache within the cache window and recomputed after it expires or tickets change.
 
 **Related:** NFR-010
 
-### REQ-FEAT-ASSISTANT · approved · source: requirements:AI assistant
+### REQ-FEAT-AI · approved · source: requirements:feature:AI assistant
 
-Pro-gated AI assistant answers questions from Ready documents only, shows its source, and declines when no relevant passage exists.
+A Pro-gated AI assistant answers questions from Ready documents only, shows its source passage, and declines when no relevant source exists.
 
-- Ask the assistant: Pro end-user or agent/admin asks a question; answered from relevant passages retrieved over Ready documents only and passed to Anthropic.
-- Show the source passage: answer is shown alongside the source document and passage used.
-- Decline when no source found: if no sufficiently relevant passage exists in any Ready document, the assistant states it cannot answer and shows no fabricated source.
-- Gate behind Pro: Free end-users are blocked and shown an upgrade-to-Pro prompt; agents/admins and Pro end-users have access.
+- Ask the AI assistant a question: Pro end-user, agent or admin asks a question answered from relevant passages retrieved over Ready documents only, passed to Anthropic; non-Ready document content is not used.
+- Show the source passage: answer displays the source document and passage used.
+- Decline when no source found: replies that it cannot answer from available documents, shows no fabricated source.
+- Gate the assistant behind Pro: Free end-user is blocked and shown an upgrade-to-Pro prompt; Pro end-users, agents and admins have access.
 
-**Related:** NFR-006, NFR-013
+**Related:** NFR-006
 
-### REQ-FEAT-DOCS · approved · source: requirements:Document management
+### REQ-FEAT-DOCS · approved · source: requirements:feature:Document management
 
-Admin upload, background processing, embedding generation and management of help documents.
+Admins upload, process, and manage PDF/DOCX help documents that become the AI assistant's knowledge source.
 
-- Upload a help document: PDF/DOCX within size limit stored in S3, document record created as Processing; non-PDF/DOCX rejected with allowed-types message.
-- Process uploads with status: background queue processing shows Processing until Ready (embeddings generated) or Failed (parse error); Failed documents can be retried or removed.
-- Generate and store embeddings: text extracted/chunked, embeddings generated by the local model and stored in pgvector linked to document and passage; document becomes Ready once stored.
+- Upload a help document: PDF/DOCX within allowed size stored in S3, document record created with status Processing, appears in list; non-PDF/DOCX rejected with message stating allowed types.
+- Process uploads with status: processed in background via queue; Processing until complete, then Ready (embeddings generated) or Failed (parse failure, retryable or removable).
+- Generate and store embeddings: text extracted/chunked, embeddings generated by the locally-hosted model, stored in pgvector linked to document and source passage; document becomes Ready once stored.
 - View and manage documents: admin sees name, upload time, status; deleting removes record, stored file and embeddings so it's no longer used by the assistant.
 
-**Related:** NFR-006, NFR-007, NFR-011
+**Related:** NFR-006, NFR-011
 
-### REQ-FEAT-BILLING · approved · source: requirements:Plans & billing
+### REQ-FEAT-BILLING · approved · source: requirements:feature:Plans & billing
 
-Two-tier Free/Pro plan with self-serve upgrade through Stripe Checkout in test mode.
+Free and Pro plan visibility and Stripe Checkout (test mode) upgrade flow.
 
 - View plan and upgrade option: Free end-user sees Free status, that Pro unlocks the assistant, and an upgrade action; Pro end-user sees Pro status and assistant availability.
-- Upgrade to Pro via Stripe: Free end-user starts upgrade, is taken to Stripe Checkout (test mode); confirmed success sets account to Pro and unlocks the assistant; cancel/failure keeps account Free with a message that upgrade did not complete.
+- Upgrade to Pro via Stripe: Free end-user starts upgrade via Stripe Checkout test mode; on confirmed success account becomes Pro and assistant becomes available; on cancel/failure account stays Free with a message that upgrade did not complete.
 
 **Related:** NFR-008
 
-### REQ-FEAT-APIDOCS · approved · source: requirements:APIs & documentation
+### REQ-FEAT-API · approved · source: requirements:feature:APIs & documentation
 
-Role-aware REST APIs for tickets and users, plus setup and usage documentation.
+REST APIs for tickets and users mirroring web permissions, plus setup and usage documentation.
 
-- Ticket REST API: create/list/read tickets and post replies; end-user listing returns only own tickets, agent can access all and trigger reply email; missing/invalid/insufficient credentials rejected as unauthorized/forbidden.
-- User REST API: admin lists users (email, role, active status) and changes role/deactivates, with changes reflected in later requests; non-admin/invalid auth rejected.
-- Setup documentation: covers required dependencies (PostgreSQL+pgvector, Redis, Meilisearch, S3, local embedding model) and required credentials using angle-bracket placeholders such as <your-api-key>; following steps on a clean environment lets an operator start the app and sign up/log in.
-- Usage documentation: explains raising/tracking tickets, agent reply/status handling, admin document upload/states, the Pro-gated assistant, and upgrading via Stripe Checkout test mode.
+- Ticket REST API: create, list, read tickets, post replies; end-user listing returns only own tickets, agent can access all and trigger reply email; missing/invalid/insufficient credentials rejected as unauthorized/forbidden.
+- User REST API: admin lists users (email, role, active status), changes role or deactivates; non-admin/invalid auth rejected.
+- Setup documentation: covers required dependencies (PostgreSQL+pgvector, Redis, Meilisearch, S3, local embedding model) and required credentials using angle-bracket placeholders; following steps on a clean environment lets an operator start the app, sign up and log in.
+- Usage documentation: explains raising/tracking tickets, agent reply/status handling, admin document upload/states, Pro-gated AI assistant, and Stripe Checkout upgrade (test mode).
 
 **Related:** NFR-012
 
@@ -128,47 +124,35 @@ Role-aware REST APIs for tickets and users, plus setup and usage documentation.
 
 User passwords are stored only as a one-way hash and are never stored or shown in plain text.
 
-**Related:** REQ-FEAT-SIGNIN
-
 ### NFR-002 · approved · source: requirements:NFR-002
 
 [security] Sessions end on logout, inactivity timeout, and account deactivation.
 
 A signed-in session ends immediately on logout, expires after a configured period of inactivity, and stops granting access as soon as an admin deactivates that account.
 
-**Related:** REQ-FEAT-SIGNIN
-
 ### NFR-003 · approved · source: requirements:NFR-003
 
-[security] Login failures show a generic message that does not reveal whether an email exists.
+[security] Login failure messages do not reveal whether an email is registered.
 
 A failed login shows a generic invalid-credentials message that does not reveal whether an email address has an account.
 
-**Related:** REQ-FEAT-SIGNIN
-
 ### NFR-004 · approved · source: requirements:NFR-004
 
-[security] Every page and endpoint requires authentication and role-based authorization.
+[security] Every page and endpoint requires authentication and enforces role permissions.
 
-Every page and API endpoint is reachable only by authenticated users; each action is permitted only for the roles allowed to perform it; unauthorized or unauthenticated requests are denied and sent to log in.
-
-**Related:** REQ-FEAT-SIGNIN
+Every page and API endpoint is reachable only by authenticated users; each action permitted only for allowed roles; unauthorized or unauthenticated requests are denied and sent to log in.
 
 ### NFR-005 · approved · source: requirements:NFR-005
 
-[privacy] Ticket content, which may contain PII, is visible only to its owner, agents and admins.
+[privacy] Ticket content is visible only to the owning end-user and to staff.
 
-Ticket content is visible only to the end-user who raised it and to agents/admins; an end-user cannot view or search tickets they did not raise.
-
-**Related:** REQ-FEAT-TICKETS, REQ-FEAT-SEARCH
+Ticket content, which may contain customer PII, is visible only to the end-user who raised the ticket and to agents/admins; an end-user cannot view or search tickets they did not raise.
 
 ### NFR-006 · approved · source: requirements:NFR-006
 
-[privacy] Document text is embedded by a locally-hosted model, never sent to an external embedding service.
+[privacy] Document embeddings are generated locally, never sent to an external embedding service.
 
 Document text is turned into embeddings by a locally-hosted model on the company's own server and is never sent to an external embedding service.
-
-**Related:** REQ-FEAT-DOCS, REQ-FEAT-ASSISTANT
 
 ### NFR-007 · approved · source: requirements:NFR-007
 
@@ -176,79 +160,59 @@ Document text is turned into embeddings by a locally-hosted model on the company
 
 Ticket content and uploaded help documents are protected with encryption in transit and at rest.
 
-**Related:** REQ-FEAT-TICKETS, REQ-FEAT-DOCS
-
 ### NFR-008 · approved · source: requirements:NFR-008
 
-[compliance] Card data is handled entirely by Stripe, never by the application.
+[compliance] All card data is handled entirely by Stripe, never collected/stored by the app.
 
 All payment card details are collected and handled entirely by Stripe Checkout and are never collected or stored by the application itself.
 
-**Related:** REQ-FEAT-BILLING
-
 ### NFR-009 · approved · source: requirements:NFR-009
 
-[availability] A reply survives email delivery failure; the failure is recorded, not the reply lost.
+[availability] A reply survives email delivery failure; the failure is recorded for follow-up.
 
-If SendGrid is unavailable or returns an error when notifying an end-user of an agent reply, the reply stays saved and visible in the thread and the failure is recorded for follow-up rather than being lost.
-
-**Related:** REQ-FEAT-TICKETS
+If SendGrid is unavailable or errors when notifying an end-user of an agent reply, the reply stays saved and visible in the thread and the failure is recorded for follow-up rather than being lost.
 
 ### NFR-010 · approved · source: requirements:NFR-010
 
-[performance] Dashboard counts are served from Redis cache within a window, recomputed after expiry or ticket changes.
+[performance] Dashboard counts are served from Redis cache within the cache window.
 
 Ticket counts on the dashboard are served from the Redis cache when viewed again within the cache window, and are recomputed only after the cache expires or when tickets change.
 
-**Related:** REQ-FEAT-DASHBOARD
-
 ### NFR-011 · approved · source: requirements:NFR-011
 
-[performance] Document uploads are processed in the background so the admin is not blocked.
+[performance] Document uploads are processed in the background without blocking the admin.
 
-Uploaded documents are processed in the background through a queue, with each document showing Processing until it becomes Ready or Failed.
-
-**Related:** REQ-FEAT-DOCS
+Uploaded documents are processed in the background through a queue so the admin is not blocked, with each document showing Processing until it becomes Ready or Failed.
 
 ### NFR-012 · approved · source: requirements:NFR-012
 
-[security] The API runs on a separate address and authenticates each request with token/credential auth, not session cookies.
+[security] The REST API runs on a separate origin and authenticates each request with token/credential auth mirroring web RBAC.
 
 The web app and the REST API run on different web addresses; the API authenticates each request with token or credential-based authentication that mirrors the web app's role permissions rather than relying on cross-site session cookies.
 
-**Related:** REQ-FEAT-APIDOCS
-
 ### NFR-013 · approved · source: requirements:NFR-013
 
-[scalability] (accepted risk) Targets a few hundred end-users; load testing is out of scope.
+[scalability] (accepted risk) Targets a few hundred end-users; load testing at larger scale is out of scope.
 
 The application targets a small scale of up to a few hundred end-users, and load testing for many concurrent searches or very large data volumes is out of scope at this scale.
 
-**Related:** REQ-SCOPE-001
-
 ### NFR-014 · approved · source: requirements:NFR-014
 
-[compliance] (accepted risk) No industry-specific compliance regime (e.g. HIPAA, PCI) is addressed.
+[compliance] (accepted risk) No industry-specific compliance regime (e.g. HIPAA, PCI) is addressed; only standard protections apply.
 
-No industry-specific compliance regime such as HIPAA or PCI is addressed; only standard protections (encryption, role-based access, authenticated access) apply as the domain is general.
-
-**Related:** REQ-SCOPE-001
+No industry-specific compliance regime such as HIPAA or PCI is addressed; only standard protections (encryption, role-based access and authenticated access) apply as the domain is general.
 
 ### NFR-015 · approved · source: requirements:NFR-015
 
-[compatibility] (accepted risk) Delivered as a web application only; no native mobile or desktop app.
+[compatibility] (accepted risk) Web application only -- no native mobile or desktop app.
 
 The product is delivered as a web application only; no native mobile or desktop app is provided.
 
-**Related:** REQ-SCOPE-001
-
 ### NFR-016 · approved · source: requirements:NFR-016
 
-[privacy] (accepted risk) Single tenant; no per-company data isolation.
+[privacy] (accepted risk) Single tenant with no per-company data isolation.
 
 The help desk serves a single company as one tenant, so there is no per-company data isolation between organizations.
-
-**Related:** REQ-SCOPE-001
 <!-- sdlc:auto:end narrative -->
 
 <!-- sdlc:auto:start summary -->

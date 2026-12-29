@@ -7,96 +7,99 @@
 
 ### ARCH-001 · approved · source: architecture:summary
 
-Single-tenant help desk: React 19 SPA on a separate origin calls a FastAPI REST API, backed by PostgreSQL 16 with pgvector on AWS.
+Single-tenant help desk: React 19 SPA on its own origin talking to a FastAPI REST API, backed by PostgreSQL 16 (with pgvector) on AWS. Background worker, Redis, Meilisearch, S3, Anthropic, SendGrid and Stripe round out the system.
 
-End-users sign up, raise/search tickets, and (on Pro) ask an AI assistant answered from admin-uploaded documents. Uploads go to S3 and are processed in the background by a Redis-queue worker that extracts text, embeds locally, and stores vectors in pgvector. Ticket search is typo-tolerant via Meilisearch; dashboard counts are cached in Redis; agent replies trigger a SendGrid email; Free-to-Pro upgrades run through Stripe Checkout (test mode). Auth is server-side sessions with an opaque bearer token to work across the two origins, with RBAC for end-user, agent and admin.
+Components: frontend (React 19 SPA -- ticket inbox, threaded view, admin document area, AI chat, dashboard, billing); api (FastAPI 0.115 -- auth/sessions, RBAC, tickets/replies, attachments, dashboard counts, document upload/management, Meilisearch indexing/search, assistant orchestration, Stripe flow, job enqueueing); worker (Python RQ worker on the API codebase -- consumes document jobs, extracts/chunks text, generates embeddings, stores in pgvector, updates status); embeddings (locally-hosted sentence-transformers model); postgres (PostgreSQL 16 + pgvector -- all relational data and embeddings together); redis (Redis 7 -- queue and dashboard cache); meilisearch (v1.10.3 -- typo-tolerant ticket search); s3 (encrypted document/attachment storage); anthropic (Claude API -- assistant answers with sources); sendgrid (reply notification email); stripe (Checkout test-mode upgrade). Authentication: server-side sessions with an opaque bearer token to work across the two origins, with RBAC for end-user/agent/admin.
 
-**Related:** REQ-STACK-001, REQ-SVC-001
+**Related:** REQ-STACK, REQ-SERVICES
 
-### ARCH-002 · approved · source: architecture:components
+### ARCH-002 · approved · source: architecture:critical-path:Sign-up, login and session validation
 
-Eleven components: web SPA, API, document worker, local embedding model, PostgreSQL+pgvector, Redis, Meilisearch, S3, Anthropic, SendGrid, Stripe.
+Sign-up stores a bcrypt hash and creates a Free end-user; login issues an opaque server-side session token with expiry; every request validates the token, checks active status and enforces RBAC; logout and admin deactivation revoke sessions.
 
-- frontend: React 19 SPA — sign-in, ticket inbox, threaded view, admin document area, AI chat, dashboard, billing; stores opaque session token, sends Authorization: Bearer.
-- api: FastAPI 0.115 — auth/sessions, RBAC, tickets/replies, attachments, dashboard counts, document upload/management, Meilisearch indexing/search, assistant retrieval/answer orchestration, Stripe flow, job enqueueing.
-- worker: Python RQ worker (same FastAPI codebase) — consumes document jobs, downloads from S3, extracts/chunks text, embeds, stores in pgvector, updates status to Ready/Failed.
-- embeddings: sentence-transformers local model — embeds document chunks and assistant questions on the company's own server.
-- postgres: PostgreSQL 16 + pgvector — users, sessions, tickets, messages, attachments metadata, documents, plan status, email-failure records, and embeddings.
-- redis: Redis 7 — background job queue plus dashboard-count cache.
-- meilisearch: Meilisearch v1.10.3 — typo-tolerant ticket search, scoped to requester.
-- s3: Amazon S3 — encrypted object storage for documents and attachments.
-- anthropic: Claude API — answers from retrieved passages, supports source display.
-- sendgrid: SendGrid API — emails end-user on agent reply.
-- stripe: Stripe API — Checkout (test mode) for Free-to-Pro upgrade.
+Email/password sign-up stores a bcrypt hash and creates a Free end-user; login verifies the password and issues an opaque session token stored server-side with an expiry; each request validates the token, checks the account is active and enforces RBAC; logout and admin deactivation revoke sessions.
 
-**Related:** REQ-STACK-001, REQ-SVC-001
+**Related:** NFR-001, NFR-002, NFR-003, NFR-004, EPIC-001
 
-### ARCH-003 · approved · source: architecture:critical_paths
+### ARCH-003 · approved · source: architecture:critical-path:Document upload and background embedding
 
-Five critical paths define the system's core behavior end to end.
+Admin upload is validated and stored in S3, a Processing record is created and a Redis job enqueued; the worker extracts, chunks, embeds locally and stores vectors in pgvector, then marks the document Ready or Failed.
 
-- Sign-up/login/session: bcrypt hash on sign-up, Free end-user created; login issues an opaque server-side session token with expiry; every request validates token, checks active status, enforces RBAC; logout/deactivation revoke sessions.
-- Document upload & embedding: admin uploads PDF/DOCX, API validates type/size, stores in S3, creates Processing record, enqueues Redis job; worker downloads, extracts/chunks, embeds locally, stores in pgvector, marks Ready/Failed.
-- AI assistant retrieval & answer: Pro/agent/admin asks a question; API enforces Pro gate, embeds question locally, runs pgvector similarity search over Ready documents only, passes relevant passages to Anthropic for a sourced answer, or declines without fabricating a source.
-- Agent reply & email: reply appended with identity/timestamp, ticket updated-time changes, search index refreshes; SendGrid emails the end-user; on failure, reply stays saved and failure is recorded.
-- Ticket keyword search: Meilisearch query filtered to the user's own ticket ids, returning typo-tolerant matches or empty-state, never exposing other users' tickets.
+An admin uploads a PDF/DOCX; the API validates type and size, stores it in S3, creates a Processing document record and enqueues a Redis job. The worker downloads the file, extracts and chunks text, generates local embeddings, stores chunks and vectors in pgvector, and marks the document Ready or Failed.
 
-**Related:** REQ-FEAT-SIGNIN, REQ-FEAT-DOCS, REQ-FEAT-ASSISTANT, REQ-FEAT-TICKETS, REQ-FEAT-SEARCH
+**Related:** NFR-006, NFR-011, EPIC-005
 
-### ARCH-004 · approved · source: architecture:entities
+### ARCH-004 · approved · source: architecture:critical-path:AI assistant retrieval and answer
 
-Eight-table relational data model covering accounts, sessions, tickets/messages/attachments, documents/chunks, and email failures.
+Pro gate is enforced, the question is embedded locally, pgvector similarity search runs over Ready documents only, and Anthropic answers with sources if relevant passages are found; otherwise the assistant declines.
 
-- users: id, email, password_hash, role, plan, is_active, created_at.
-- sessions: token, user_id, created_at, last_seen_at, expires_at.
-- tickets: id, requester_id, subject, description, status, created_at, updated_at.
-- ticket_messages: id, ticket_id, author_id, body, created_at.
-- attachments: id, ticket_id, message_id, s3_key, filename, content_type, size_bytes, created_at.
-- documents: id, uploaded_by, filename, s3_key, content_type, status, error_message, created_at.
-- document_chunks: id, document_id, chunk_index, passage_text, embedding.
-- email_failures: id, ticket_id, message_id, error, created_at, resolved.
+A Pro end-user or agent/admin asks a question; the API enforces the Pro gate, embeds the question locally, runs a pgvector similarity search over Ready documents only, and if relevant passages are found passes them to Anthropic for an answer with sources; otherwise it declines without a fabricated source.
 
-**Related:** REQ-FEAT-SIGNIN, REQ-FEAT-TICKETS, REQ-FEAT-DOCS
+**Related:** NFR-006, EPIC-006
 
-### ARCH-005 · approved · source: architecture:endpoints
+### ARCH-005 · approved · source: architecture:critical-path:Agent reply and email notification
 
-REST API surface covering auth, users, tickets, documents, dashboard, assistant and billing.
+An agent's reply is appended to the thread, the ticket's updated time and search index refresh, and SendGrid is asked to notify the end-user; failures are recorded without losing the reply.
 
-- POST /auth/signup, /auth/login, /auth/logout.
-- GET /users, PATCH /users/{id}.
-- POST /tickets, GET /tickets (filter+pagination), GET /tickets/search (typo-tolerant, own tickets), GET /tickets/{id}, POST /tickets/{id}/replies, PATCH /tickets/{id}/status.
-- GET /attachments/{id}/download (time-limited S3 URL).
-- GET /dashboard/counts (cached).
-- POST /documents, GET /documents, POST /documents/{id}/retry, DELETE /documents/{id}.
-- POST /assistant/ask (Ready-documents only, sourced answer or decline).
-- GET /billing/plan, POST /billing/checkout, POST /billing/webhook (Stripe signature verified).
+An agent posts a reply appended to the thread with identity and timestamp; the ticket's updated time changes and the search index refreshes. SendGrid is asked to email the end-user; if the send fails the reply stays saved and the failure is recorded for follow-up.
 
-**Related:** REQ-FEAT-SIGNIN, REQ-FEAT-TICKETS, REQ-FEAT-SEARCH, REQ-FEAT-DASHBOARD, REQ-FEAT-DOCS, REQ-FEAT-ASSISTANT, REQ-FEAT-BILLING, REQ-FEAT-APIDOCS
+**Related:** NFR-009, EPIC-002
 
-### ARCH-006 · approved · source: architecture:deployment_nodes
+### ARCH-006 · approved · source: architecture:critical-path:Ticket keyword search with typo tolerance
 
-Seven deployment nodes on AWS: static SPA, API and worker containers, managed Postgres, Redis, Meilisearch and S3.
+Ticket search queries Meilisearch filtered to the requesting end-user's own ticket ids, with typo-tolerant matching and an empty-state when nothing matches.
 
-- Web SPA: React 19 static build behind S3+CloudFront (or equivalent), separate origin from the API.
+A signed-in end-user searches their own tickets; the API queries Meilisearch filtered to the user's own ticket ids, returning typo-tolerant matches or an empty-state when nothing matches, never exposing other users' tickets.
+
+**Related:** NFR-005, EPIC-003
+
+### ARCH-007 · approved · source: architecture:entities
+
+Relational data model spans users/sessions/tickets/messages/attachments/documents/chunks/email_failures, all in PostgreSQL with embeddings via pgvector.
+
+- users: id, email, password_hash, role, plan, is_active, created_at
+- sessions: token, user_id, created_at, last_seen_at, expires_at
+- tickets: id, requester_id, subject, description, status, created_at, updated_at
+- ticket_messages: id, ticket_id, author_id, body, created_at
+- attachments: id, ticket_id, message_id, s3_key, filename, content_type, size_bytes, created_at
+- documents: id, uploaded_by, filename, s3_key, content_type, status, error_message, created_at
+- document_chunks: id, document_id, chunk_index, passage_text, embedding
+- email_failures: id, ticket_id, message_id, error, created_at, resolved
+
+**Related:** NFR-005, NFR-007
+
+### ARCH-008 · approved · source: architecture:endpoints
+
+REST endpoints cover auth/sessions, user admin, tickets/replies/attachments, dashboard, documents, AI assistant, and billing/Stripe.
+
+POST /auth/signup, /auth/login, /auth/logout; GET /users, PATCH /users/{id}; POST /tickets, GET /tickets, GET /tickets/search, GET /tickets/{id}, POST /tickets/{id}/replies, PATCH /tickets/{id}/status; GET /attachments/{id}/download; GET /dashboard/counts; POST /documents, GET /documents, POST /documents/{id}/retry, DELETE /documents/{id}; POST /assistant/ask; GET /billing/plan, POST /billing/checkout, POST /billing/webhook (verifies Stripe signature).
+
+**Related:** NFR-012
+
+### ARCH-009 · approved · source: architecture:deployment-nodes
+
+Deployed on AWS: static SPA on a separate origin, API and worker as Python 3.12 containers, RDS PostgreSQL with pgvector, Redis, Meilisearch and S3 all encrypted at rest/in transit.
+
+- Web SPA: React 19 static build behind a web host (AWS S3 + CloudFront or equivalent), separate origin from the API.
 - API service: FastAPI 0.115 under Uvicorn, Python 3.12 container on AWS (ECS/EC2).
-- Worker service: RQ document-processing worker, Python 3.12 container on AWS, shares the API image.
-- PostgreSQL: Amazon RDS PostgreSQL 16 with pgvector, encryption at rest.
+- Worker service: RQ document processing worker, Python 3.12 container on AWS, shares the API image.
+- PostgreSQL: Amazon RDS for PostgreSQL 16 with pgvector extension, encryption at rest.
 - Redis: redis:7-alpine container (or Amazon ElastiCache).
 - Meilisearch: getmeili/meilisearch:v1.10.3 container on AWS.
 - Amazon S3: bucket for documents/attachments with server-side encryption and TLS.
 
-**Related:** REQ-STACK-001, REQ-SVC-001
+**Related:** REQ-STACK, NFR-007, NFR-013
 
-### ARCH-007 · approved · source: architecture:technology_decisions
+### ARCH-010 · approved · source: architecture:technology-decisions
 
-Rationale and alternatives considered for each approved stack choice.
+Architecture-phase rationale for the four fixed technology choices, each with alternatives considered.
 
-- Frontend: React 19 (vs Vue, Svelte) — Vite SPA on a separate origin, reads API base URL from VITE_API_BASE_URL, sends session token as Authorization: Bearer; chosen for live-updating UI needs.
-- Backend: FastAPI 0.115 (vs Django REST Framework, Flask) — coordinates upload/enqueue/local embeddings/pgvector retrieval/Anthropic calls plus clean REST APIs; Python has first-class embedding/AI SDK support.
-- Database: PostgreSQL 16 (vs MySQL, MongoDB) — holds relational data and pgvector embeddings together, single backup, no separate vector store.
-- Cloud: AWS (vs GCP, Azure) — S3 already chosen for documents/attachments, so hosting app, RDS and object storage in one account gives one bill and one set of security controls with encryption at rest/in transit.
+- Frontend: React 19 (alternatives: Vue, Svelte) -- Vite SPA on a separate origin; reads VITE_API_BASE_URL, sends opaque session token as Authorization: Bearer.
+- Backend: FastAPI 0.115 (alternatives: Django REST Framework, Flask) -- coordinates upload/enqueue/embeddings/pgvector/Anthropic plus REST APIs; strong Python embedding/AI SDK ecosystem.
+- Database: PostgreSQL 16 (alternatives: MySQL, MongoDB) -- relational data plus embeddings via pgvector in one database, one backup.
+- Cloud: AWS (alternatives: Google Cloud, Azure) -- S3 already holds documents/attachments, so hosting app + RDS + storage in one account gives one bill/security control set, with encryption at rest/in transit for PII.
 
-**Related:** REQ-STACK-001
+**Related:** REQ-STACK
 <!-- sdlc:auto:end narrative -->
 
 <!-- sdlc:auto:start building-blocks -->
