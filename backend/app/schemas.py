@@ -162,6 +162,12 @@ class TicketDetailResponse(ApiModel):
     messages: list[TicketMessageResponse]
 
 
+class ReplyCreateRequest(ApiModel):
+    """POST /tickets/{id}/replies body: the agent's non-empty reply text (AC-027)."""
+
+    body: str = Field(min_length=1)
+
+
 class TicketSummary(ApiModel):
     """One row of the ticket queue (AC-025): subject, requester, status and last-updated time."""
 

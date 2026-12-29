@@ -77,3 +77,22 @@ class Attachment(Base):
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
     storage_key: Mapped[str] = mapped_column(String(512), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class NotificationFailure(Base):
+    """A reply notification that could not be delivered via SendGrid (NFR-009).
+
+    The reply itself stays saved and visible regardless; this row records the failure
+    for follow-up instead of losing it silently.
+    """
+
+    __tablename__ = "notification_failures"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    ticket_id: Mapped[str] = mapped_column(String(36), ForeignKey("tickets.id"), nullable=False)
+    ticket_message_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("ticket_messages.id"), nullable=False
+    )
+    recipient_email: Mapped[str] = mapped_column(String(255), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

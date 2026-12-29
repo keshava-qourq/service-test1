@@ -146,6 +146,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tickets/{ticket_id}/replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Reply
+         * @description AC-027: an agent (or admin) posts a non-empty reply, appended to the ticket's
+         *     thread with their identity and a timestamp.
+         *
+         *     AC-028/NFR-009: saving the reply triggers a SendGrid notification to the ticket's
+         *     end-user; a notification failure is recorded but never loses or hides the reply.
+         */
+        post: operations["create_reply_tickets__ticket_id__replies_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -237,6 +261,14 @@ export interface components {
              * @default true
              */
             ok: boolean;
+        };
+        /**
+         * ReplyCreateRequest
+         * @description POST /tickets/{id}/replies body: the agent's non-empty reply text (AC-027).
+         */
+        ReplyCreateRequest: {
+            /** Body */
+            body: string;
         };
         /**
          * SignupRequest
@@ -748,6 +780,62 @@ export interface operations {
                 content?: never;
             };
             /** @description You may only view a ticket you raised. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such ticket. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_reply_tickets__ticket_id__replies_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticket_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplyCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketMessageResponse"];
+                };
+            };
+            /** @description Sign in first, or your session has expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Your role does not allow this action. */
             403: {
                 headers: {
                     [name: string]: unknown;

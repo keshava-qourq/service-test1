@@ -23,13 +23,14 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.auth import ADMIN_ROLE, AGENT_ROLE, current_user
+from app.auth import ADMIN_ROLE, AGENT_ROLE, current_user, require_roles
 from app.database import get_db
-from app.errors import NOT_SIGNED_IN, TICKET_ACCESS_DENIED, TICKET_NOT_FOUND
+from app.errors import NOT_PERMITTED, NOT_SIGNED_IN, TICKET_ACCESS_DENIED, TICKET_NOT_FOUND
 from app.integrations import amazon_s3
 from app.models import Attachment, Ticket, TicketMessage, User
 from app.schemas import (
     AttachmentResponse,
+    ReplyCreateRequest,
     TicketCreateRequest,
     TicketDetailResponse,
     TicketListResponse,
@@ -38,6 +39,7 @@ from app.schemas import (
     TicketStatus,
     TicketSummary,
 )
+from app.services import notify_reply, post_reply
 
 _STAFF_ROLES = {AGENT_ROLE, ADMIN_ROLE}
 
@@ -219,3 +221,42 @@ def list_tickets(
         for ticket, requester_email in rows
     ]
     return TicketListResponse(items=items, total=total)
+
+
+@router.post(
+    "/{ticket_id}/replies",
+    status_code=201,
+    responses={
+        **NOT_SIGNED_IN.response(),
+        **NOT_PERMITTED.response(),
+        **TICKET_NOT_FOUND.response(),
+    },
+)
+def create_reply(
+    ticket_id: Annotated[str, Path()],
+    body: ReplyCreateRequest,
+    user: Annotated[User, Depends(require_roles(AGENT_ROLE, ADMIN_ROLE))],
+    session: Annotated[Session, Depends(get_db)],
+) -> TicketMessageResponse:
+    """AC-027: an agent (or admin) posts a non-empty reply, appended to the ticket's
+    thread with their identity and a timestamp.
+
+    AC-028/NFR-009: saving the reply triggers a SendGrid notification to the ticket's
+    end-user; a notification failure is recorded but never loses or hides the reply.
+    """
+    ticket = session.get(Ticket, ticket_id)
+    if ticket is None:
+        raise TICKET_NOT_FOUND.as_exception()
+
+    message = post_reply(session, ticket, user, body.body)
+
+    requester = session.get(User, ticket.requester_id)
+    if requester is not None:
+        notify_reply(session, ticket, requester, message)
+
+    return TicketMessageResponse(
+        id=str(message.id),
+        author_id=str(message.author_id),
+        body=message.body,
+        created_at=message.created_at,
+    )
