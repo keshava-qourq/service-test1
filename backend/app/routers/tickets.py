@@ -7,19 +7,26 @@ nothing is created.
 AC-025: a signed-in agent opening the ticket queue sees every ticket's subject,
 requester, status and last-updated time.
 AC-026: filtering the queue by status returns only tickets with that status.
+
+US-009's detail view also lists what was attached when the ticket was raised, so
+creation accepts an optional `files` upload (multipart/form-data) alongside the plain
+JSON body the original story's tests already send; each upload is stored through the
+amazon_s3 seam and recorded as an Attachment (AC-023).
 """
 
 from datetime import UTC, datetime
 from typing import Annotated
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, UploadFile
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth import ADMIN_ROLE, AGENT_ROLE, current_user
 from app.database import get_db
 from app.errors import NOT_SIGNED_IN, TICKET_ACCESS_DENIED, TICKET_NOT_FOUND
+from app.integrations import amazon_s3
 from app.models import Attachment, Ticket, TicketMessage, User
 from app.schemas import (
     AttachmentResponse,
@@ -48,17 +55,32 @@ def _to_response(ticket: Ticket) -> TicketResponse:
     )
 
 
-@router.post(
-    "",
-    status_code=201,
-    responses={
-        **NOT_SIGNED_IN.response(),
-    },
-)
+async def _parse_create_ticket_request(
+    request: Request,
+) -> tuple[TicketCreateRequest, list[UploadFile]]:
+    """Reads a JSON body (US-006's original shape) or a multipart form that also
+    carries file uploads (US-009), and validates the subject/description either way."""
+    content_type = request.headers.get("content-type", "")
+    files: list[UploadFile] = []
+    if content_type.startswith("multipart/form-data"):
+        form = await request.form()
+        subject = form.get("subject", "")
+        description = form.get("description", "")
+        files = [item for item in form.getlist("files") if isinstance(item, UploadFile)]
+        payload = {"subject": subject, "description": description}
+    else:
+        payload = await request.json()
+    try:
+        return TicketCreateRequest(**payload), files
+    except ValidationError as exc:
+        raise HTTPException(422, exc.errors()) from exc
+
+
 def create_ticket(
     body: TicketCreateRequest,
-    user: Annotated[User, Depends(current_user)],
-    session: Annotated[Session, Depends(get_db)],
+    user: User,
+    session: Session,
+    files: list[UploadFile] | None = None,
 ) -> TicketResponse:
     now = datetime.now(UTC)
     ticket = Ticket(
@@ -72,8 +94,39 @@ def create_ticket(
     )
     session.add(ticket)
     session.flush()
+    for upload in files or []:
+        content = upload.file.read()
+        content_type = upload.content_type or "application/octet-stream"
+        key = f"tickets/{ticket.id}/{upload.filename}"
+        stored = amazon_s3.upload_document(key, content, content_type)
+        session.add(
+            Attachment(
+                id=str(uuid4()),
+                ticket_id=ticket.id,
+                filename=upload.filename or "attachment",
+                storage_key=stored["key"],
+                created_at=datetime.now(UTC),
+            )
+        )
+    session.flush()
     session.commit()
     return _to_response(ticket)
+
+
+@router.post(
+    "",
+    status_code=201,
+    responses={
+        **NOT_SIGNED_IN.response(),
+    },
+)
+async def create_ticket_endpoint(
+    request: Request,
+    user: Annotated[User, Depends(current_user)],
+    session: Annotated[Session, Depends(get_db)],
+) -> TicketResponse:
+    body, files = await _parse_create_ticket_request(request)
+    return create_ticket(body, user, session, files=files)
 
 
 @router.get(

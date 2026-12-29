@@ -290,23 +290,13 @@
         "tags": [
           "Tickets"
         ],
-        "summary": "Create Ticket",
-        "operationId": "create_ticket_tickets_post",
+        "summary": "Create Ticket Endpoint",
+        "operationId": "create_ticket_endpoint_tickets_post",
         "security": [
           {
             "HTTPBearer": []
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TicketCreateRequest"
-              }
-            }
-          }
-        },
         "responses": {
           "201": {
             "description": "Successful Response",
@@ -320,16 +310,6 @@
           },
           "401": {
             "description": "Sign in first, or your session has expired."
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
           }
         }
       },
@@ -669,27 +649,6 @@
         ],
         "title": "SignupResponse",
         "description": "POST /auth/signup success: a bearer token (the user is signed in) and the account."
-      },
-      "TicketCreateRequest": {
-        "properties": {
-          "subject": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Subject"
-          },
-          "description": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Description"
-          }
-        },
-        "type": "object",
-        "required": [
-          "subject",
-          "description"
-        ],
-        "title": "TicketCreateRequest",
-        "description": "POST /tickets body: the subject and description an end-user raises a ticket with.\n\nBoth must be non-empty (AC-016); attachments are optional and not modelled yet, as\nno endpoint of this story accepts files."
       },
       "TicketDetailResponse": {
         "properties": {

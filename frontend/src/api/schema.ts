@@ -121,8 +121,8 @@ export interface paths {
          */
         get: operations["list_tickets_tickets_get"];
         put?: never;
-        /** Create Ticket */
-        post: operations["create_ticket_tickets_post"];
+        /** Create Ticket Endpoint */
+        post: operations["create_ticket_endpoint_tickets_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -256,19 +256,6 @@ export interface components {
             /** Token */
             token: string;
             user: components["schemas"]["AuthUser"];
-        };
-        /**
-         * TicketCreateRequest
-         * @description POST /tickets body: the subject and description an end-user raises a ticket with.
-         *
-         *     Both must be non-empty (AC-016); attachments are optional and not modelled yet, as
-         *     no endpoint of this story accepts files.
-         */
-        TicketCreateRequest: {
-            /** Subject */
-            subject: string;
-            /** Description */
-            description: string;
         };
         /**
          * TicketDetailResponse
@@ -706,18 +693,14 @@ export interface operations {
             };
         };
     };
-    create_ticket_tickets_post: {
+    create_ticket_endpoint_tickets_post: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TicketCreateRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             201: {
@@ -734,15 +717,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
             };
         };
     };
