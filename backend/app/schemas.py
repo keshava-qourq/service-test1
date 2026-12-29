@@ -35,8 +35,8 @@ class SignupRequest(ApiModel):
     password: str = Field(min_length=8)
 
 
-class SignupUser(ApiModel):
-    """The account POST /auth/signup created, never including the password."""
+class AuthUser(ApiModel):
+    """An authenticated account, never including the password. Shared by signup and login."""
 
     id: str
     email: str
@@ -48,4 +48,18 @@ class SignupResponse(ApiModel):
     """POST /auth/signup success: a bearer token (the user is signed in) and the account."""
 
     token: str
-    user: SignupUser
+    user: AuthUser
+
+
+class LoginRequest(ApiModel):
+    """POST /auth/login body: the email and password of an existing account."""
+
+    email: str
+    password: str
+
+
+class LoginResponse(ApiModel):
+    """POST /auth/login success: a bearer token (the user is signed in) and the account."""
+
+    token: str
+    user: AuthUser

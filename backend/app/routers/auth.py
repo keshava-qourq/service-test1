@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.auth import USER_ROLE, ensure_user, find_user, issue_token
 from app.database import get_db
 from app.errors import EMAIL_ALREADY_REGISTERED
-from app.schemas import SignupRequest, SignupResponse, SignupUser
+from app.schemas import AuthUser, SignupRequest, SignupResponse
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
@@ -38,5 +38,5 @@ def signup(body: SignupRequest, session: Annotated[Session, Depends(get_db)]) ->
     assert user is not None  # just created or found by the unique email above
     return SignupResponse(
         token=issue_token(user),
-        user=SignupUser(id=str(user.id), email=user.email, role=user.role, plan=user.plan),
+        user=AuthUser(id=str(user.id), email=user.email, role=user.role, plan=user.plan),
     )

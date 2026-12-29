@@ -123,3 +123,100 @@ def test_tc033_signup_response_never_exposes_the_password_in_plain_text(
     assert pw not in body_text
     body = response.json()
     assert "password" not in body["user"]
+
+
+def test_tc034_correct_password_authenticates_after_signup(client: TestClient) -> None:
+    pw = strong_password()
+    signup = client.post("/auth/signup", json={"email": "julia.new@example.com", "password": pw})
+    assert signup.status_code == 200
+
+    response = client.post("/auth/login", json={"email": "julia.new@example.com", "password": pw})
+
+    assert response.status_code == 200
+    assert response.json()["token"]
+
+
+def test_tc035_login_fails_with_a_wrong_password(client: TestClient) -> None:
+    signup_pw = strong_password()
+    signup = client.post(
+        "/auth/signup", json={"email": "karen.new@example.com", "password": signup_pw}
+    )
+    assert signup.status_code == 200
+    wrong_pw = strong_password()
+
+    response = client.post(
+        "/auth/login", json={"email": "karen.new@example.com", "password": wrong_pw}
+    )
+
+    assert response.status_code == 401
+
+
+def test_tc001_successful_login_returns_token_and_user(client: TestClient) -> None:
+    pw = strong_password()
+    signup = client.post("/auth/signup", json={"email": "alice@example.com", "password": pw})
+    assert signup.status_code == 200
+    created = signup.json()["user"]
+
+    response = client.post("/auth/login", json={"email": "alice@example.com", "password": pw})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["token"]
+    assert body["user"]["id"] == created["id"]
+    assert body["user"]["email"] == created["email"]
+    assert body["user"]["role"] == created["role"]
+    assert body["user"]["plan"] == created["plan"]
+
+
+def test_tc003_wrong_password_rejected_with_generic_message(client: TestClient) -> None:
+    pw = strong_password()
+    signup = client.post("/auth/signup", json={"email": "carol@example.com", "password": pw})
+    assert signup.status_code == 200
+    wrong_pw = strong_password()
+
+    response = client.post("/auth/login", json={"email": "carol@example.com", "password": wrong_pw})
+
+    assert response.status_code == 401
+    detail = response.json()["detail"]
+    assert detail
+    assert "carol@example.com" not in detail
+
+
+def test_tc004_login_with_unregistered_email_gives_same_generic_message(
+    client: TestClient,
+) -> None:
+    pw = strong_password()
+    signup = client.post("/auth/signup", json={"email": "diana.new@example.com", "password": pw})
+    assert signup.status_code == 200
+    wrong_pw = strong_password()
+
+    wrong_password_response = client.post(
+        "/auth/login", json={"email": "diana.new@example.com", "password": wrong_pw}
+    )
+    unregistered_response = client.post(
+        "/auth/login", json={"email": "unknown-user-07@example.com", "password": wrong_pw}
+    )
+
+    assert wrong_password_response.status_code == 401
+    assert unregistered_response.status_code == wrong_password_response.status_code
+    assert unregistered_response.json()["detail"] == wrong_password_response.json()["detail"]
+
+
+def test_tc006_deactivated_account_login_rejected_with_distinct_message(
+    client: TestClient, db_session: Session
+) -> None:
+    pw = strong_password()
+    ensure_user(
+        db_session,
+        email="erin@example.com",
+        password=pw,
+        role=USER_ROLE,
+        is_active=False,
+    )
+
+    response = client.post("/auth/login", json={"email": "erin@example.com", "password": pw})
+
+    assert response.status_code == 403
+    detail = response.json()["detail"]
+    assert detail
+    assert detail.lower() != "invalid email or password"

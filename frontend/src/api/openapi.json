@@ -34,6 +34,12 @@
               }
             }
           },
+          "401": {
+            "description": "Incorrect email or password."
+          },
+          "403": {
+            "description": "This account is not active."
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -140,6 +146,35 @@
   },
   "components": {
     "schemas": {
+      "AuthUser": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "plan": {
+            "type": "string",
+            "title": "Plan"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "role",
+          "plan"
+        ],
+        "title": "AuthUser",
+        "description": "An authenticated account, never including the password. Shared by signup and login."
+      },
       "CurrentUser": {
         "properties": {
           "id": {
@@ -192,20 +227,26 @@
           "email",
           "password"
         ],
-        "title": "LoginRequest"
+        "title": "LoginRequest",
+        "description": "POST /auth/login body: the email and password of an existing account."
       },
       "LoginResponse": {
         "properties": {
           "token": {
             "type": "string",
             "title": "Token"
+          },
+          "user": {
+            "$ref": "#/components/schemas/AuthUser"
           }
         },
         "type": "object",
         "required": [
-          "token"
+          "token",
+          "user"
         ],
-        "title": "LoginResponse"
+        "title": "LoginResponse",
+        "description": "POST /auth/login success: a bearer token (the user is signed in) and the account."
       },
       "SignupRequest": {
         "properties": {
@@ -235,7 +276,7 @@
             "title": "Token"
           },
           "user": {
-            "$ref": "#/components/schemas/SignupUser"
+            "$ref": "#/components/schemas/AuthUser"
           }
         },
         "type": "object",
@@ -245,35 +286,6 @@
         ],
         "title": "SignupResponse",
         "description": "POST /auth/signup success: a bearer token (the user is signed in) and the account."
-      },
-      "SignupUser": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "email": {
-            "type": "string",
-            "title": "Email"
-          },
-          "role": {
-            "type": "string",
-            "title": "Role"
-          },
-          "plan": {
-            "type": "string",
-            "title": "Plan"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "email",
-          "role",
-          "plan"
-        ],
-        "title": "SignupUser",
-        "description": "The account POST /auth/signup created, never including the password."
       },
       "ValidationError": {
         "properties": {

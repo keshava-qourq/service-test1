@@ -25,3 +25,7 @@ class ApiError:
 EMAIL_ALREADY_REGISTERED = ApiError(
     status.HTTP_409_CONFLICT, "This email address is already registered."
 )
+
+INVALID_CREDENTIALS = ApiError(status.HTTP_401_UNAUTHORIZED, "Incorrect email or password.")
+
+ACCOUNT_NOT_ACTIVE = ApiError(status.HTTP_403_FORBIDDEN, "This account is not active.")

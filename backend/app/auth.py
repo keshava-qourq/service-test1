@@ -25,7 +25,9 @@ from sqlalchemy.orm import Session
 
 from app.api_model import ApiModel
 from app.database import get_db
+from app.errors import ACCOUNT_NOT_ACTIVE, INVALID_CREDENTIALS
 from app.models import User
+from app.schemas import AuthUser, LoginRequest, LoginResponse
 
 ADMIN_ROLE = "admin"
 USER_ROLE = "end-user"
@@ -41,17 +43,6 @@ _KEY_COLUMN = User.__mapper__.primary_key[0]
 _KEY = User.__mapper__.get_property_by_column(_KEY_COLUMN).key
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
-
-
-class LoginRequest(ApiModel):
-    email: str
-    password: str
-
-
-class LoginResponse(ApiModel):
-    # "token", not "access_token": one word reads the same in camelCase, and it is a name
-    # the platform's smoke check looks for.
-    token: str
 
 
 class CurrentUser(ApiModel):
@@ -131,12 +122,27 @@ def current_user(
     return user
 
 
-@router.post("/login")
+@router.post(
+    "/login",
+    responses={
+        **INVALID_CREDENTIALS.response(),
+        **ACCOUNT_NOT_ACTIVE.response(),
+    },
+)
 def login(body: LoginRequest, session: Annotated[Session, Depends(get_db)]) -> LoginResponse:
     user = find_user(session, body.email.strip())
     if user is None or not verify_password(body.password, user.password_hash or ""):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong email or password.")
-    return LoginResponse(token=issue_token(user))
+        # Generic on purpose (NFR-003): the same error, status and wording whether the
+        # email does not exist or the password is wrong, so neither reveals the other.
+        raise INVALID_CREDENTIALS.as_exception()
+    if not user.is_active:
+        raise ACCOUNT_NOT_ACTIVE.as_exception()
+    return LoginResponse(
+        token=issue_token(user),
+        user=AuthUser(
+            id=str(getattr(user, _KEY)), email=user.email, role=user.role, plan=user.plan
+        ),
+    )
 
 
 @router.get("/me")

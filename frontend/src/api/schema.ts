@@ -79,6 +79,20 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AuthUser
+         * @description An authenticated account, never including the password. Shared by signup and login.
+         */
+        AuthUser: {
+            /** Id */
+            id: string;
+            /** Email */
+            email: string;
+            /** Role */
+            role: string;
+            /** Plan */
+            plan: string;
+        };
         /** CurrentUser */
         CurrentUser: {
             /** Id */
@@ -93,17 +107,24 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
-        /** LoginRequest */
+        /**
+         * LoginRequest
+         * @description POST /auth/login body: the email and password of an existing account.
+         */
         LoginRequest: {
             /** Email */
             email: string;
             /** Password */
             password: string;
         };
-        /** LoginResponse */
+        /**
+         * LoginResponse
+         * @description POST /auth/login success: a bearer token (the user is signed in) and the account.
+         */
         LoginResponse: {
             /** Token */
             token: string;
+            user: components["schemas"]["AuthUser"];
         };
         /**
          * SignupRequest
@@ -122,21 +143,7 @@ export interface components {
         SignupResponse: {
             /** Token */
             token: string;
-            user: components["schemas"]["SignupUser"];
-        };
-        /**
-         * SignupUser
-         * @description The account POST /auth/signup created, never including the password.
-         */
-        SignupUser: {
-            /** Id */
-            id: string;
-            /** Email */
-            email: string;
-            /** Role */
-            role: string;
-            /** Plan */
-            plan: string;
+            user: components["schemas"]["AuthUser"];
         };
         /** ValidationError */
         ValidationError: {
@@ -177,6 +184,20 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["LoginResponse"];
                 };
+            };
+            /** @description Incorrect email or password. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description This account is not active. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
