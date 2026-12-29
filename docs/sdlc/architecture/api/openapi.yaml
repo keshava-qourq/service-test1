@@ -2,6 +2,570 @@
 openapi: 3.1.0
 info:
   title: Service-test1
-  version: architecture-v0
+  version: architecture-v1
   description: Designed API from the approved architecture (not extracted from code).
-paths: {}
+paths:
+  /assistant/ask:
+    post:
+      summary: Pro end-user or agent/admin asks a question answered over Ready documents
+        only; returns an answer with source document a
+      description: Pro end-user or agent/admin asks a question answered over Ready
+        documents only; returns an answer with source document and passage, or declines
+        when no relevant source is found.
+      operationId: post_assistant_ask
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: '{ question }'
+      responses:
+        '200':
+          description: '{ answer, sources: [{ document_id, filename, passage }] }
+            or { answer: declined, sources: [] }'
+      security:
+      - bearerAuth: []
+  /attachments/{id}/download:
+    get:
+      summary: Returns a time-limited S3 download URL for an attachment on a ticket
+        the caller may access.
+      description: Returns a time-limited S3 download URL for an attachment on a ticket
+        the caller may access.
+      operationId: get_attachments_id_download
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: '{ url }'
+      security:
+      - bearerAuth: []
+  /auth/login:
+    post:
+      summary: Authenticate and return an opaque session token in the body; generic
+        error on bad credentials, distinct error on deactiv
+      description: Authenticate and return an opaque session token in the body; generic
+        error on bad credentials, distinct error on deactivated account.
+      operationId: post_auth_login
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: '{ email, password }'
+      responses:
+        '200':
+          description: '{ token, user: { id, email, role, plan } }'
+  /auth/logout:
+    post:
+      summary: Revoke the current session token.
+      description: Revoke the current session token.
+      operationId: post_auth_logout
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: (empty)
+      responses:
+        '200':
+          description: '{ ok: true }'
+      security:
+      - bearerAuth: []
+  /auth/signup:
+    post:
+      summary: Create a Free end-user account and sign in; rejects an already-registered
+        email.
+      description: Create a Free end-user account and sign in; rejects an already-registered
+        email.
+      operationId: post_auth_signup
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: '{ email, password }'
+      responses:
+        '200':
+          description: '{ token, user: { id, email, role, plan } }'
+  /billing/checkout:
+    post:
+      summary: Starts a Stripe Checkout session in test mode for the Free-to-Pro upgrade
+        and returns the redirect URL.
+      description: Starts a Stripe Checkout session in test mode for the Free-to-Pro
+        upgrade and returns the redirect URL.
+      operationId: post_billing_checkout
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: '{ success_url, cancel_url }'
+      responses:
+        '200':
+          description: '{ checkout_url }'
+      security:
+      - bearerAuth: []
+  /billing/plan:
+    get:
+      summary: Returns the caller's current plan and what Pro unlocks.
+      description: Returns the caller's current plan and what Pro unlocks.
+      operationId: get_billing_plan
+      parameters: []
+      responses:
+        '200':
+          description: '{ plan, pro_features: [string] }'
+      security:
+      - bearerAuth: []
+  /billing/webhook:
+    post:
+      summary: Receives Stripe Checkout completion events to set the account to Pro;
+        verifies the Stripe signature.
+      description: Receives Stripe Checkout completion events to set the account to
+        Pro; verifies the Stripe signature.
+      operationId: post_billing_webhook
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Stripe event payload
+      responses:
+        '200':
+          description: '{ received: true }'
+      security:
+      - bearerAuth: []
+  /dashboard/counts:
+    get:
+      summary: 'Ticket counts by status, scoped to the caller''s tickets for end-users
+        and to all tickets for agents/admins, served from '
+      description: Ticket counts by status, scoped to the caller's tickets for end-users
+        and to all tickets for agents/admins, served from the Redis cache within the
+        window.
+      operationId: get_dashboard_counts
+      parameters: []
+      responses:
+        '200':
+          description: '{ open, in_progress, resolved, closed }'
+      security:
+      - bearerAuth: []
+  /documents:
+    get:
+      summary: Admin lists documents with name, upload time and status.
+      description: Admin lists documents with name, upload time and status.
+      operationId: get_documents
+      parameters: []
+      responses:
+        '200':
+          description: '{ items: [{ id, filename, status, created_at }] }'
+      security:
+      - bearerAuth: []
+    post:
+      summary: Admin uploads a PDF or DOCX; stores it in S3, creates a Processing
+        record and enqueues processing.
+      description: Admin uploads a PDF or DOCX; stores it in S3, creates a Processing
+        record and enqueues processing.
+      operationId: post_documents
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: 'multipart: file'
+      responses:
+        '200':
+          description: '{ id, filename, status }'
+      security:
+      - bearerAuth: []
+  /documents/{id}:
+    delete:
+      summary: Admin deletes a document, removing its S3 file, record and pgvector
+        chunks.
+      description: Admin deletes a document, removing its S3 file, record and pgvector
+        chunks.
+      operationId: delete_documents_id
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: '{ ok: true }'
+      security:
+      - bearerAuth: []
+  /documents/{id}/retry:
+    post:
+      summary: Admin re-enqueues a Failed document for processing.
+      description: Admin re-enqueues a Failed document for processing.
+      operationId: post_documents_id_retry
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: (none)
+      responses:
+        '200':
+          description: '{ id, status }'
+      security:
+      - bearerAuth: []
+  /tickets:
+    get:
+      summary: List tickets; end-user sees only their own, agent/admin see all; supports
+        status filter and pagination.
+      description: List tickets; end-user sees only their own, agent/admin see all;
+        supports status filter and pagination.
+      operationId: get_tickets
+      parameters: []
+      responses:
+        '200':
+          description: '{ items: [{ id, subject, status, requester, updated_at }],
+            page, total }'
+      security:
+      - bearerAuth: []
+    post:
+      summary: End-user raises a ticket with subject and description and optional
+        attachments; created as Open.
+      description: End-user raises a ticket with subject and description and optional
+        attachments; created as Open.
+      operationId: post_tickets
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: 'multipart: subject, description, files[]'
+      responses:
+        '200':
+          description: '{ id, subject, status, created_at }'
+      security:
+      - bearerAuth: []
+  /tickets/search:
+    get:
+      summary: Typo-tolerant keyword search scoped to the end-user's own tickets.
+      description: Typo-tolerant keyword search scoped to the end-user's own tickets.
+      operationId: get_tickets_search
+      parameters: []
+      responses:
+        '200':
+          description: '{ items: [{ id, subject, status, updated_at }] }'
+      security:
+      - bearerAuth: []
+  /tickets/{id}:
+    get:
+      summary: 'Ticket detail with subject, description, status, attachments and ordered
+        message thread; access denied to end-users who '
+      description: Ticket detail with subject, description, status, attachments and
+        ordered message thread; access denied to end-users who did not raise it.
+      operationId: get_tickets_id
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: '{ id, subject, description, status, attachments, messages:
+            [{ author, body, created_at }] }'
+      security:
+      - bearerAuth: []
+  /tickets/{id}/replies:
+    post:
+      summary: Agent posts a reply with optional attachments; appended to the thread
+        and triggers the SendGrid notification.
+      description: Agent posts a reply with optional attachments; appended to the
+        thread and triggers the SendGrid notification.
+      operationId: post_tickets_id_replies
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: 'multipart: body, files[]'
+      responses:
+        '200':
+          description: '{ id, body, author, created_at }'
+      security:
+      - bearerAuth: []
+  /tickets/{id}/status:
+    patch:
+      summary: Agent changes ticket status to Open, In Progress, Resolved or Closed.
+      description: Agent changes ticket status to Open, In Progress, Resolved or Closed.
+      operationId: patch_tickets_id_status
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: '{ status }'
+      responses:
+        '200':
+          description: '{ id, status, updated_at }'
+      security:
+      - bearerAuth: []
+  /users:
+    get:
+      summary: Admin lists users with email, role and active status.
+      description: Admin lists users with email, role and active status.
+      operationId: get_users
+      parameters: []
+      responses:
+        '200':
+          description: '{ items: [{ id, email, role, is_active }], page, total }'
+      security:
+      - bearerAuth: []
+  /users/{id}:
+    patch:
+      summary: Admin changes a user's role or deactivates them; deactivation revokes
+        their sessions.
+      description: Admin changes a user's role or deactivates them; deactivation revokes
+        their sessions.
+      operationId: patch_users_id
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: '{ role?, is_active? }'
+      responses:
+        '200':
+          description: '{ id, email, role, is_active }'
+      security:
+      - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    users:
+      type: object
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+        password_hash:
+          type: string
+        role:
+          type: string
+        plan:
+          type: string
+        is_active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - email
+      - password_hash
+      - role
+      - plan
+      - is_active
+      - created_at
+    sessions:
+      type: object
+      properties:
+        token:
+          type: string
+        user_id:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        last_seen_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+      required:
+      - token
+      - user_id
+      - created_at
+      - last_seen_at
+      - expires_at
+    tickets:
+      type: object
+      properties:
+        id:
+          type: string
+        requester_id:
+          type: string
+        subject:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - requester_id
+      - subject
+      - description
+      - status
+      - created_at
+      - updated_at
+    ticket_messages:
+      type: object
+      properties:
+        id:
+          type: string
+        ticket_id:
+          type: string
+        author_id:
+          type: string
+        body:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - ticket_id
+      - author_id
+      - body
+      - created_at
+    attachments:
+      type: object
+      properties:
+        id:
+          type: string
+        ticket_id:
+          type: string
+        message_id:
+          type: string
+        s3_key:
+          type: string
+        filename:
+          type: string
+        content_type:
+          type: string
+        size_bytes:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - ticket_id
+      - s3_key
+      - filename
+      - content_type
+      - size_bytes
+      - created_at
+    documents:
+      type: object
+      properties:
+        id:
+          type: string
+        uploaded_by:
+          type: string
+        filename:
+          type: string
+        s3_key:
+          type: string
+        content_type:
+          type: string
+        status:
+          type: string
+        error_message:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - uploaded_by
+      - filename
+      - s3_key
+      - content_type
+      - status
+      - created_at
+    document_chunks:
+      type: object
+      properties:
+        id:
+          type: string
+        document_id:
+          type: string
+        chunk_index:
+          type: integer
+        passage_text:
+          type: string
+        embedding:
+          type: string
+      required:
+      - id
+      - document_id
+      - chunk_index
+      - passage_text
+      - embedding
+    email_failures:
+      type: object
+      properties:
+        id:
+          type: string
+        ticket_id:
+          type: string
+        message_id:
+          type: string
+        error:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        resolved:
+          type: boolean
+      required:
+      - id
+      - ticket_id
+      - message_id
+      - error
+      - created_at
+      - resolved
