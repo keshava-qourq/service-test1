@@ -160,3 +160,20 @@ class TicketDetailResponse(ApiModel):
     created_at: datetime
     attachments: list[AttachmentResponse]
     messages: list[TicketMessageResponse]
+
+
+class TicketSummary(ApiModel):
+    """One row of the ticket queue (AC-025): subject, requester, status and last-updated time."""
+
+    id: str
+    subject: str
+    requester_email: str
+    status: TicketStatus
+    updated_at: datetime
+
+
+class TicketListResponse(ApiModel):
+    """GET /tickets success: the queue, optionally filtered by status (AC-026), and its total."""
+
+    items: list[TicketSummary]
+    total: int

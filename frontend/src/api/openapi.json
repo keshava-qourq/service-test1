@@ -292,15 +292,20 @@
         ],
         "summary": "Create Ticket",
         "operationId": "create_ticket_tickets_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/TicketCreateRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -326,12 +331,92 @@
               }
             }
           }
-        },
+        }
+      },
+      "get": {
+        "tags": [
+          "Tickets"
+        ],
+        "summary": "List Tickets",
+        "description": "AC-025: agent/admin see every ticket; an end-user sees only their own.\n\nAC-026: `status` narrows the queue to tickets in that status.",
+        "operationId": "list_tickets_tickets_get",
         "security": [
           {
             "HTTPBearer": []
           }
-        ]
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "Open",
+                    "In Progress",
+                    "Resolved",
+                    "Closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 10,
+              "title": "Page Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first, or your session has expired."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/tickets/{ticket_id}": {
@@ -668,6 +753,28 @@
         "title": "TicketDetailResponse",
         "description": "GET /tickets/{id} success: the ticket's subject, description, status, attachments and\nordered message thread (AC-023)."
       },
+      "TicketListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TicketSummary"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "TicketListResponse",
+        "description": "GET /tickets success: the queue, optionally filtered by status (AC-026), and its total."
+      },
       "TicketMessageResponse": {
         "properties": {
           "id": {
@@ -743,6 +850,47 @@
         ],
         "title": "TicketResponse",
         "description": "POST /tickets success: the created ticket, Open and linked to its requester (AC-015)."
+      },
+      "TicketSummary": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "requesterEmail": {
+            "type": "string",
+            "title": "Requesteremail"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "Open",
+              "In Progress",
+              "Resolved",
+              "Closed"
+            ],
+            "title": "Status"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "subject",
+          "requesterEmail",
+          "status",
+          "updatedAt"
+        ],
+        "title": "TicketSummary",
+        "description": "One row of the ticket queue (AC-025): subject, requester, status and last-updated time."
       },
       "UserListResponse": {
         "properties": {

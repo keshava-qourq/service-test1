@@ -1,6 +1,6 @@
 """SQLAlchemy models: one class per entity in the approved data model."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
@@ -47,6 +47,12 @@ class Ticket(Base):
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="Open")
     requester_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # Touched whenever the ticket changes; the ticket queue sorts and reports by this
+    # (AC-025). Defaults to "now" so a row created without setting it explicitly is
+    # still valid.
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)
+    )
 
 
 class TicketMessage(Base):

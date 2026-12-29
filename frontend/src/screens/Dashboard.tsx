@@ -22,66 +22,6 @@ const USER = {
 const TODAY = "Tuesday 29 December 2026";
 
 const STATUSES = ["Open", "In Progress", "Resolved", "Closed"];
-const QUEUE_COUNTS = { Open: 14, "In Progress": 9, Resolved: 41, Closed: 126 };
-
-const QUEUE_ROWS = [
-  {
-    id: "TCK-2041",
-    subject: "Sign-in loop after password reset",
-    requester: "Marta Keane",
-    status: "Open",
-    updated: "29 Dec 2026, 09:14",
-  },
-  {
-    id: "TCK-2040",
-    subject: "Invoice PDF missing from the December statement",
-    requester: "Owen Adeyemi",
-    status: "In Progress",
-    updated: "29 Dec 2026, 08:47",
-  },
-  {
-    id: "TCK-2036",
-    subject: "DOCX upload stops at 20 MB",
-    requester: "Priya Raman",
-    status: "Open",
-    updated: "28 Dec 2026, 17:22",
-  },
-  {
-    id: "TCK-2033",
-    subject: "Reply email never arrived for ticket 2019",
-    requester: "Tomas Berg",
-    status: "In Progress",
-    updated: "28 Dec 2026, 15:05",
-  },
-  {
-    id: "TCK-2028",
-    subject: "Search finds nothing for receipt",
-    requester: "Hannah Vogel",
-    status: "Open",
-    updated: "28 Dec 2026, 11:31",
-  },
-  {
-    id: "TCK-2021",
-    subject: "Billing page still shows Free after upgrade",
-    requester: "Luis Ferreira",
-    status: "Resolved",
-    updated: "27 Dec 2026, 16:48",
-  },
-  {
-    id: "TCK-2014",
-    subject: "Export ticket history for the December audit",
-    requester: "Ayesha Siddiqui",
-    status: "Resolved",
-    updated: "24 Dec 2026, 10:09",
-  },
-  {
-    id: "TCK-2007",
-    subject: "Two-factor code expires before it arrives",
-    requester: "Jonas Wirth",
-    status: "Closed",
-    updated: "23 Dec 2026, 14:55",
-  },
-];
 
 const MY_ROWS = [
   {
@@ -215,7 +155,6 @@ function CountCell({ label, value, selected, onSelect }) {
 export default function Screen() {
   const navigate = useNavigate();
   const [tab, setTab] = React.useState("queue");
-  const [state, setState] = React.useState("ready"); // ready | loading | error | first
   const [status, setStatus] = React.useState("All");
   const [query, setQuery] = React.useState("");
   const [formOpen, setFormOpen] = React.useState(false);
@@ -223,26 +162,58 @@ export default function Screen() {
   const [attachError, setAttachError] = React.useState("");
   const [pool, setPool] = React.useState(0);
   const [mine, setMine] = React.useState(MY_ROWS);
-  const [queue, setQueue] = React.useState(QUEUE_ROWS);
+  const [queue, setQueue] = React.useState([]);
+  const [queueState, setQueueState] = React.useState("loading"); // loading | ready | error
   const [flash, setFlash] = React.useState("");
   const [fresh, setFresh] = React.useState(false);
   const [confirmOut, setConfirmOut] = React.useState(false);
   const [submitError, setSubmitError] = React.useState("");
 
   const isMine = tab === "mine";
-  const firstUse = state === "first" && isMine;
+  const firstUse = isMine && mine.length === 0;
+  const listState = isMine ? "ready" : queueState;
   const baseRows = isMine ? (firstUse ? [] : mine) : queue;
   const byStatus = status === "All" ? baseRows : baseRows.filter((r) => r.status === status);
   const found = searchRows(byStatus, query);
   const visible = found.rows.slice(0, 8);
 
-  const counts = isMine
-    ? STATUSES.reduce((acc, s) => {
-        acc[s] = (firstUse ? [] : mine).filter((r) => r.status === s).length;
-        return acc;
-      }, {})
-    : QUEUE_COUNTS;
+  const counts = STATUSES.reduce((acc, s) => {
+    acc[s] = baseRows.filter((r) => r.status === s).length;
+    return acc;
+  }, {});
   const total = STATUSES.reduce((n, s) => n + counts[s], 0);
+
+  const loadQueue = React.useCallback(() => {
+    setQueueState("loading");
+    api
+      .GET("/tickets", { params: { query: { page: 1, page_size: 100 } } })
+      .then(({ data, error }) => {
+        if (error || !data) {
+          setQueueState("error");
+          return;
+        }
+        setQueue(
+          (data.items ?? []).map((t) => ({
+            id: t.id,
+            subject: t.subject,
+            requester: t.requesterEmail,
+            status: t.status,
+            updated: new Date(t.updatedAt).toLocaleString("en-GB", {
+              day: "2-digit",
+              month: "short",
+              year: "numeric",
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+          })),
+        );
+        setQueueState("ready");
+      });
+  }, []);
+
+  React.useEffect(() => {
+    loadQueue();
+  }, [loadQueue]);
 
   function switchTab(key) {
     setTab(key);
@@ -298,7 +269,6 @@ export default function Screen() {
     setAttachments([]);
     setAttachError("");
     setFormOpen(false);
-    setState("ready");
     setTab("mine");
     setStatus("All");
     setQuery("");
@@ -535,7 +505,7 @@ export default function Screen() {
             </p>
           </div>
 
-          {state === "loading" ? (
+          {listState === "loading" ? (
             <div
               className="mt-4 grid grid-cols-2 gap-[3px] md:grid-cols-5"
               style={{ ...HARD, backgroundColor: brand.primaryColor }}
@@ -549,21 +519,20 @@ export default function Screen() {
                 />
               ))}
             </div>
-          ) : state === "error" ? (
+          ) : listState === "error" ? (
             <div className="mt-4 p-6" style={HARD}>
               <h3
                 className="flex items-center gap-2 text-lg"
                 style={{ fontFamily: brand.fontHeading }}
               >
-                <AlertCircle size={18} aria-hidden="true" /> The ticket service did not answer
+                <AlertCircle size={18} aria-hidden="true" /> The ticket queue did not load
               </h3>
               <p className="mt-3 max-w-xl text-sm" style={{ color: brand.neutralColor }}>
-                The counts cache expired and the request to /dashboard/counts timed out after 10
-                seconds. Your search text and filter are kept.
+                Something went wrong fetching the tickets. Your search text and filter are kept.
               </p>
               <Button
                 className="mt-5"
-                onClick={() => setState("ready")}
+                onClick={() => loadQueue()}
                 style={{
                   borderRadius: 0,
                   backgroundColor: brand.primaryColor,
@@ -598,7 +567,7 @@ export default function Screen() {
         </section>
 
         {/* List */}
-        {state !== "error" && (
+        {listState !== "error" && (
           <section className="mt-10" aria-labelledby="list-heading">
             <h2 id="list-heading" className="sr-only">
               Ticket list
@@ -674,7 +643,6 @@ export default function Screen() {
                     action={
                       <Button
                         onClick={() => {
-                          setState("ready");
                           setFormOpen(true);
                         }}
                         style={{
@@ -693,7 +661,7 @@ export default function Screen() {
                     rows={visible}
                     pageSize={8}
                     state={
-                      state === "loading" ? "loading" : visible.length === 0 ? "empty" : "ready"
+                      listState === "loading" ? "loading" : visible.length === 0 ? "empty" : "ready"
                     }
                     emptyText={
                       query
@@ -707,7 +675,7 @@ export default function Screen() {
                 )}
               </div>
 
-              {!isMine && state === "ready" && visible.length > 0 && (
+              {!isMine && listState === "ready" && visible.length > 0 && (
                 <p
                   className="mt-4 text-xs"
                   style={{ color: brand.neutralColor, fontVariantNumeric: "tabular-nums" }}
@@ -718,39 +686,6 @@ export default function Screen() {
             </div>
           </section>
         )}
-
-        {/* State preview */}
-        <div
-          className="mt-10 flex flex-wrap items-center gap-3 border-t-[3px] pt-5 text-xs"
-          style={{ borderColor: brand.primaryColor, color: brand.neutralColor }}
-        >
-          <span className={MONO_LABEL}>Preview state</span>
-          {[
-            { key: "ready", label: "Ready" },
-            { key: "loading", label: "Loading" },
-            { key: "error", label: "Service down" },
-            { key: "first", label: "First use" },
-          ].map((s) => (
-            <button
-              key={s.key}
-              type="button"
-              onClick={() => {
-                setState(s.key);
-                if (s.key === "first") setTab("mine");
-              }}
-              aria-pressed={state === s.key}
-              className="min-h-[36px] px-3 py-2 transition-colors duration-150 focus:outline-none focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2"
-              style={{
-                border: "3px solid " + brand.primaryColor,
-                outlineColor: brand.accentColor,
-                backgroundColor: state === s.key ? brand.primaryColor : "transparent",
-                color: state === s.key ? brand.backgroundColor : brand.primaryColor,
-              }}
-            >
-              {s.label}
-            </button>
-          ))}
-        </div>
       </div>
     </div>
   );

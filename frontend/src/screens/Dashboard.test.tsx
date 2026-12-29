@@ -25,6 +25,80 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+describe("Ticket queue", () => {
+  it("[AC-025] shows every ticket's subject, requester, status and last-updated time", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        items: [
+          {
+            id: "TCK-2041",
+            subject: "Sign-in loop after password reset",
+            requesterEmail: "marta.keane@example.com",
+            status: "Open",
+            updatedAt: "2026-12-29T09:14:00Z",
+          },
+          {
+            id: "TCK-2040",
+            subject: "Invoice PDF missing from the December statement",
+            requesterEmail: "owen.adeyemi@example.com",
+            status: "In Progress",
+            updatedAt: "2026-12-29T08:47:00Z",
+          },
+        ],
+        total: 2,
+      }),
+    );
+
+    renderScreen();
+
+    expect(await screen.findByText("Sign-in loop after password reset")).toBeInTheDocument();
+    expect(screen.getByText("marta.keane@example.com")).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "Open" })).toBeInTheDocument();
+    expect(screen.getByText("Invoice PDF missing from the December statement")).toBeInTheDocument();
+    expect(screen.getByText("owen.adeyemi@example.com")).toBeInTheDocument();
+    expect(vi.mocked(api.GET)).toHaveBeenCalledWith(
+      "/tickets",
+      expect.objectContaining({ params: expect.anything() }),
+    );
+  });
+
+  it("[AC-026] filtering by a status shows only tickets with that status", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        items: [
+          {
+            id: "TCK-2041",
+            subject: "Sign-in loop after password reset",
+            requesterEmail: "marta.keane@example.com",
+            status: "Open",
+            updatedAt: "2026-12-29T09:14:00Z",
+          },
+          {
+            id: "TCK-2040",
+            subject: "Invoice PDF missing from the December statement",
+            requesterEmail: "owen.adeyemi@example.com",
+            status: "In Progress",
+            updatedAt: "2026-12-29T08:47:00Z",
+          },
+        ],
+        total: 2,
+      }),
+    );
+
+    renderScreen();
+
+    expect(await screen.findByText("Sign-in loop after password reset")).toBeInTheDocument();
+    expect(screen.getByText("Invoice PDF missing from the December statement")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /^Open\b/ }));
+
+    expect(screen.getByText("Sign-in loop after password reset")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Invoice PDF missing from the December statement"),
+    ).not.toBeInTheDocument();
+  });
+});
+
 describe("Raise a ticket", () => {
   it("[AC-015] submits a non-empty subject and description and shows the created ticket", async () => {
     vi.mocked(api.POST).mockResolvedValue(

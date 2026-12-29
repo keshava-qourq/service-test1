@@ -113,7 +113,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List Tickets
+         * @description AC-025: agent/admin see every ticket; an end-user sees only their own.
+         *
+         *     AC-026: `status` narrows the queue to tickets in that status.
+         */
+        get: operations["list_tickets_tickets_get"];
         put?: never;
         /** Create Ticket */
         post: operations["create_ticket_tickets_post"];
@@ -294,6 +300,16 @@ export interface components {
             messages: components["schemas"]["TicketMessageResponse"][];
         };
         /**
+         * TicketListResponse
+         * @description GET /tickets success: the queue, optionally filtered by status (AC-026), and its total.
+         */
+        TicketListResponse: {
+            /** Items */
+            items: components["schemas"]["TicketSummary"][];
+            /** Total */
+            total: number;
+        };
+        /**
          * TicketMessageResponse
          * @description One message of a ticket's thread, with its author and when it was sent (AC-023).
          */
@@ -333,6 +349,28 @@ export interface components {
              * Format: date-time
              */
             createdAt: string;
+        };
+        /**
+         * TicketSummary
+         * @description One row of the ticket queue (AC-025): subject, requester, status and last-updated time.
+         */
+        TicketSummary: {
+            /** Id */
+            id: string;
+            /** Subject */
+            subject: string;
+            /** Requesteremail */
+            requesterEmail: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "Open" | "In Progress" | "Resolved" | "Closed";
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
         };
         /**
          * UserListResponse
@@ -612,6 +650,46 @@ export interface operations {
             };
             /** @description No such user. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_tickets_tickets_get: {
+        parameters: {
+            query?: {
+                status?: ("Open" | "In Progress" | "Resolved" | "Closed") | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketListResponse"];
+                };
+            };
+            /** @description Sign in first, or your session has expired. */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
