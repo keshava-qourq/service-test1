@@ -6,6 +6,7 @@ import TicketDetail from "@/screens/TicketDetail";
 import Admin from "@/screens/Admin";
 import Assistant from "@/screens/Assistant";
 import Docs from "@/screens/Docs";
+import { RequireAuth, RequireRole } from "@/lib/route-guard";
 
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
   [
@@ -60,12 +61,16 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
-      <Route element={<Shell />}>
-        <Route path="/dashboard" element={<Dashboard />} />
-        <Route path="/ticket-detail" element={<TicketDetail />} />
-        <Route path="/admin" element={<Admin />} />
-        <Route path="/assistant" element={<Assistant />} />
-        <Route path="/docs" element={<Docs />} />
+      <Route element={<RequireAuth />}>
+        <Route element={<Shell />}>
+          <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/ticket-detail" element={<TicketDetail />} />
+          <Route element={<RequireRole roles={["admin"]} />}>
+            <Route path="/admin" element={<Admin />} />
+          </Route>
+          <Route path="/assistant" element={<Assistant />} />
+          <Route path="/docs" element={<Docs />} />
+        </Route>
       </Route>
       <Route path="*" element={<Navigate to="/login" replace />} />
     </Routes>

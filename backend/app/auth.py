@@ -25,11 +25,12 @@ from sqlalchemy.orm import Session
 
 from app.api_model import ApiModel
 from app.database import get_db
-from app.errors import ACCOUNT_NOT_ACTIVE, INVALID_CREDENTIALS
+from app.errors import ACCOUNT_NOT_ACTIVE, INVALID_CREDENTIALS, NOT_PERMITTED
 from app.models import User
 from app.schemas import AuthUser, LoginRequest, LoginResponse
 
 ADMIN_ROLE = "admin"
+AGENT_ROLE = "agent"
 USER_ROLE = "end-user"
 FREE_PLAN = "Free"
 TOKEN_LIFETIME = timedelta(hours=12)
@@ -120,6 +121,24 @@ def current_user(
     if user is None:
         raise _refused()
     return user
+
+
+def require_roles(*roles: str) -> Any:
+    """A dependency that admits only the given roles.
+
+    `Depends(current_user)` already turns an unauthenticated request into 401 (AC-011).
+    This adds the 403 for a signed-in user whose role is not one of `roles` (AC-009,
+    AC-010): `Depends(require_roles(ADMIN_ROLE))` for an admin-only route,
+    `Depends(require_roles(AGENT_ROLE, ADMIN_ROLE))` for an agent-or-admin one.
+    """
+    allowed = set(roles)
+
+    def check(user: Annotated[User, Depends(current_user)]) -> User:
+        if user.role not in allowed:
+            raise NOT_PERMITTED.as_exception()
+        return user
+
+    return check
 
 
 @router.post(
