@@ -31,3 +31,7 @@ INVALID_CREDENTIALS = ApiError(status.HTTP_401_UNAUTHORIZED, "Incorrect email or
 ACCOUNT_NOT_ACTIVE = ApiError(status.HTTP_403_FORBIDDEN, "This account is not active.")
 
 NOT_PERMITTED = ApiError(status.HTTP_403_FORBIDDEN, "Your role does not allow this action.")
+
+NOT_SIGNED_IN = ApiError(
+    status.HTTP_401_UNAUTHORIZED, "Sign in first, or your session has expired."
+)

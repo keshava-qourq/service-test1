@@ -63,3 +63,9 @@ class LoginResponse(ApiModel):
 
     token: str
     user: AuthUser
+
+
+class LogoutResponse(ApiModel):
+    """POST /auth/logout success: confirms the current session was ended."""
+
+    ok: bool = True

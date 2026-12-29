@@ -18,15 +18,15 @@ from uuid import uuid4
 
 import bcrypt
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api_model import ApiModel
 from app.database import get_db
-from app.errors import ACCOUNT_NOT_ACTIVE, INVALID_CREDENTIALS, NOT_PERMITTED
-from app.models import User
+from app.errors import ACCOUNT_NOT_ACTIVE, INVALID_CREDENTIALS, NOT_PERMITTED, NOT_SIGNED_IN
+from app.models import User, UserSession
 from app.schemas import AuthUser, LoginRequest, LoginResponse
 
 ADMIN_ROLE = "admin"
@@ -34,6 +34,10 @@ AGENT_ROLE = "agent"
 USER_ROLE = "end-user"
 FREE_PLAN = "Free"
 TOKEN_LIFETIME = timedelta(hours=12)
+# AC-008: a session not used for this long is treated as expired. Configurable (rather
+# than a bare constant) so the test environment can set a short lifetime instead of
+# waiting out a real 30 minutes; a deployment that wants a different policy sets it too.
+_DEFAULT_INACTIVITY_MINUTES = 30
 
 _ALGORITHM = "HS256"
 _SECRET = os.getenv("JWT_SECRET_KEY") or secrets.token_urlsafe(32)
@@ -86,10 +90,30 @@ def ensure_user(
     return True
 
 
-def issue_token(user: User) -> str:
+def _inactivity_lifetime() -> timedelta:
+    raw = os.getenv("SESSION_INACTIVITY_MINUTES")
+    if raw:
+        try:
+            return timedelta(minutes=float(raw))
+        except ValueError:
+            pass
+    return timedelta(minutes=_DEFAULT_INACTIVITY_MINUTES)
+
+
+def issue_token(session: Session, user: User) -> str:
+    """Starts a new tracked session (a `sessions` row) for `user` and returns its token.
+
+    The token carries the session's id (`sid`), not only the user's: logout (AC-007)
+    revokes that one row, and every later request to this token is checked against it
+    (AC-008), without touching any other session the same user has open elsewhere.
+    """
     now = datetime.now(UTC)
+    user_session = UserSession(id=str(uuid4()), user_id=str(getattr(user, _KEY)), last_seen_at=now)
+    session.add(user_session)
+    session.flush()
     claims = {
         "sub": str(getattr(user, _KEY)),
+        "sid": user_session.id,
         "role": user.role,
         "iat": now,
         "exp": now + TOKEN_LIFETIME,
@@ -99,10 +123,38 @@ def issue_token(user: User) -> str:
 
 def _refused() -> HTTPException:
     return HTTPException(
-        status.HTTP_401_UNAUTHORIZED,
-        "Sign in first.",
+        NOT_SIGNED_IN.status_code,
+        NOT_SIGNED_IN.message,
         headers={"WWW-Authenticate": "Bearer"},
     )
+
+
+def current_session(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+    session: Annotated[Session, Depends(get_db)],
+) -> UserSession:
+    """The signed-in session row: not revoked (AC-007) and not idle past the configured
+    inactivity lifetime (AC-008). Touches `last_seen_at` and commits, so the lifetime
+    is measured from the most recent request, not from login."""
+    if credentials is None:
+        raise _refused()
+    try:
+        claims = jwt.decode(credentials.credentials, _SECRET, algorithms=[_ALGORITHM])
+        session_id = claims["sid"]
+    except (jwt.PyJWTError, KeyError, TypeError, ValueError):
+        raise _refused() from None
+    user_session = session.get(UserSession, session_id)
+    if user_session is None or user_session.revoked_at is not None:
+        raise _refused()
+    now = datetime.now(UTC)
+    last_seen = user_session.last_seen_at
+    if last_seen.tzinfo is None:
+        last_seen = last_seen.replace(tzinfo=UTC)
+    if last_seen + _inactivity_lifetime() < now:
+        raise _refused()
+    user_session.last_seen_at = now
+    session.commit()
+    return user_session
 
 
 def current_user(
@@ -110,13 +162,8 @@ def current_user(
     session: Annotated[Session, Depends(get_db)],
 ) -> User:
     """The signed-in user. Add `Depends(current_user)` to any route that needs one."""
-    if credentials is None:
-        raise _refused()
-    try:
-        claims = jwt.decode(credentials.credentials, _SECRET, algorithms=[_ALGORITHM])
-        key = _KEY_COLUMN.type.python_type(claims["sub"])
-    except (jwt.PyJWTError, KeyError, TypeError, ValueError):
-        raise _refused() from None
+    user_session = current_session(credentials, session)
+    key = _KEY_COLUMN.type.python_type(user_session.user_id)
     user = session.get(User, key)
     if user is None:
         raise _refused()
@@ -157,7 +204,7 @@ def login(body: LoginRequest, session: Annotated[Session, Depends(get_db)]) -> L
     if not user.is_active:
         raise ACCOUNT_NOT_ACTIVE.as_exception()
     return LoginResponse(
-        token=issue_token(user),
+        token=issue_token(session, user),
         user=AuthUser(
             id=str(getattr(user, _KEY)), email=user.email, role=user.role, plan=user.plan
         ),

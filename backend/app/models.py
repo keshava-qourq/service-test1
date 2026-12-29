@@ -1,6 +1,8 @@
 """SQLAlchemy models: one class per entity in the approved data model."""
 
-from sqlalchemy import Boolean, String
+from datetime import datetime
+
+from sqlalchemy import Boolean, DateTime, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -15,3 +17,20 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(50), nullable=False)
     plan: Mapped[str] = mapped_column(String(50), nullable=False, default="Free")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+
+class UserSession(Base):
+    """A signed-in session (US-003): one row per token issued by login or signup.
+
+    `last_seen_at` is touched on every authenticated request; a session whose gap since
+    then exceeds the configured inactivity lifetime is treated as expired (AC-008).
+    `revoked_at` is set on logout (AC-007) and makes the session's token refused from
+    then on, even though the JWT itself has not expired.
+    """
+
+    __tablename__ = "sessions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
