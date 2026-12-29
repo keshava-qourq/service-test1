@@ -5,9 +5,15 @@ generated route returns until it has been implemented. Every model is an ApiMode
 so its JSON uses camelCase names (app/api_model.py).
 """
 
+from typing import Literal
+
 from pydantic import Field
 
 from app.api_model import ApiModel
+
+# The three roles a user account can hold (AC-013). Kept in sync with the role
+# constants in app/auth.py (ADMIN_ROLE, AGENT_ROLE, USER_ROLE).
+UserRole = Literal["end-user", "agent", "admin"]
 
 # A pragmatic email format check: local part, "@", a domain with a dot. Plain `str`
 # rather than pydantic's `EmailStr` because that type needs the `email-validator`
@@ -69,3 +75,30 @@ class LogoutResponse(ApiModel):
     """POST /auth/logout success: confirms the current session was ended."""
 
     ok: bool = True
+
+
+class UserSummary(ApiModel):
+    """One row of the admin user list, and the shape PATCH /users/{id} returns (AC-012)."""
+
+    id: str
+    email: str
+    role: UserRole
+    is_active: bool
+
+
+class UserListResponse(ApiModel):
+    """GET /users success: every account, each with its email, role and active status."""
+
+    items: list[UserSummary]
+    total: int
+
+
+class UserUpdateRequest(ApiModel):
+    """PATCH /users/{id} body: the admin sends the field(s) they are changing.
+
+    Both are optional so an admin can change only the role, or only the active
+    status, in one call (AC-013, AC-014).
+    """
+
+    role: UserRole | None = None
+    is_active: bool | None = None

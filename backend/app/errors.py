@@ -35,3 +35,7 @@ NOT_PERMITTED = ApiError(status.HTTP_403_FORBIDDEN, "Your role does not allow th
 NOT_SIGNED_IN = ApiError(
     status.HTTP_401_UNAUTHORIZED, "Sign in first, or your session has expired."
 )
+
+NOT_AUTHENTICATED = ApiError(status.HTTP_401_UNAUTHORIZED, "Sign in first.")
+
+USER_NOT_FOUND = ApiError(status.HTTP_404_NOT_FOUND, "No such user.")

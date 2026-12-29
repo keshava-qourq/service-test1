@@ -165,7 +165,10 @@ def current_user(
     user_session = current_session(credentials, session)
     key = _KEY_COLUMN.type.python_type(user_session.user_id)
     user = session.get(User, key)
-    if user is None:
+    if user is None or not user.is_active:
+        # A deactivated account's existing token stays structurally valid, so its
+        # sessions are revoked by re-checking `is_active` on every request (NFR-002,
+        # AC-014) rather than by tracking tokens.
         raise _refused()
     return user
 
