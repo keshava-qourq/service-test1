@@ -33,8 +33,14 @@ def _set_status(db_session: Session, ticket_id: str, status: str) -> None:
     db_session.commit()
 
 
-def _login_as(db_session: Session, role: str, email: str | None = None) -> tuple[TestClient, dict]:
-    """A fresh signed-in client for a user of the given role, made for this test only."""
+def _login_as(
+    client: TestClient, db_session: Session, role: str, email: str | None = None
+) -> tuple[TestClient, dict]:
+    """A fresh signed-in client for a user of the given role, made for this test only.
+
+    Takes `client` only to make sure its fixture has pointed the app's `get_db` at
+    `db_session`: every `TestClient(app)` then shares that same database connection.
+    """
     email = email or _email(role)
     pw = strong_password()
     ensure_user(db_session, email=email, password=pw, role=role)
@@ -60,9 +66,9 @@ def test_tc015_unauthenticated_request_for_tickets_is_denied(client: TestClient)
 
 
 def test_tc054_created_ticket_is_linked_to_the_signed_in_user(
-    db_session: Session,
+    client: TestClient, db_session: Session
 ) -> None:
-    bob_client, bob = _login_as(db_session, USER_ROLE)
+    bob_client, bob = _login_as(client, db_session, USER_ROLE)
 
     created = _create_ticket(
         bob_client,
@@ -82,9 +88,11 @@ def test_tc054_created_ticket_is_linked_to_the_signed_in_user(
     assert match["requesterEmail"] == bob["email"]
 
 
-def test_tc068_own_tickets_list_newest_first_excludes_others(db_session: Session) -> None:
-    alice_client, _alice = _login_as(db_session, USER_ROLE, email=_email("alice-tickets"))
-    bob_client, _bob = _login_as(db_session, USER_ROLE, email=_email("bob-tickets"))
+def test_tc068_own_tickets_list_newest_first_excludes_others(
+    client: TestClient, db_session: Session
+) -> None:
+    alice_client, _alice = _login_as(client, db_session, USER_ROLE, email=_email("alice-tickets"))
+    bob_client, _bob = _login_as(client, db_session, USER_ROLE, email=_email("bob-tickets"))
 
     ticket_a1 = _create_ticket(
         alice_client,
@@ -114,9 +122,9 @@ def test_tc068_own_tickets_list_newest_first_excludes_others(db_session: Session
 
 
 def test_tc071_tickets_list_returns_empty_result_for_a_user_with_no_tickets(
-    db_session: Session,
+    client: TestClient, db_session: Session
 ) -> None:
-    diego_client, _diego = _login_as(db_session, USER_ROLE, email=_email("diego-notickets"))
+    diego_client, _diego = _login_as(client, db_session, USER_ROLE, email=_email("diego-notickets"))
 
     response = diego_client.get("/tickets", params={"page": 1, "page_size": 10})
 
@@ -126,8 +134,10 @@ def test_tc071_tickets_list_returns_empty_result_for_a_user_with_no_tickets(
     assert body["total"] == 0
 
 
-def test_tc073_tickets_list_is_split_into_fixed_size_pages(db_session: Session) -> None:
-    helena_client, _helena = _login_as(db_session, USER_ROLE, email=_email("helena-paging"))
+def test_tc073_tickets_list_is_split_into_fixed_size_pages(
+    client: TestClient, db_session: Session
+) -> None:
+    helena_client, _helena = _login_as(client, db_session, USER_ROLE, email=_email("helena-paging"))
     for n in range(1, 16):
         _create_ticket(helena_client, f"Ticket H{n:02d}", f"Issue number {n}")
 
@@ -145,10 +155,14 @@ def test_tc073_tickets_list_is_split_into_fixed_size_pages(db_session: Session) 
     assert body2["total"] == 15
 
 
-def test_tc060_agent_lists_all_tickets_with_required_fields(db_session: Session) -> None:
-    agent_client, _agent = _login_as(db_session, AGENT_ROLE, email=_email("sam-agent"))
-    end_user_client, end_user = _login_as(db_session, USER_ROLE, email=_email("alice-enduser"))
-    other_client, other_user = _login_as(db_session, USER_ROLE, email=_email("tom-baker"))
+def test_tc060_agent_lists_all_tickets_with_required_fields(
+    client: TestClient, db_session: Session
+) -> None:
+    agent_client, _agent = _login_as(client, db_session, AGENT_ROLE, email=_email("sam-agent"))
+    end_user_client, end_user = _login_as(
+        client, db_session, USER_ROLE, email=_email("alice-enduser")
+    )
+    other_client, other_user = _login_as(client, db_session, USER_ROLE, email=_email("tom-baker"))
 
     ticket_700 = _create_ticket(end_user_client, "Login issue", "Cannot sign in to my account")
     ticket_801 = _create_ticket(other_client, "Billing question", "Why is my bill higher")
@@ -189,10 +203,14 @@ def test_tc063_signed_in_end_user_is_denied_access_to_the_ticket_queue(
     assert response.status_code == 403
 
 
-def test_tc064_agent_filters_tickets_by_open_status(db_session: Session) -> None:
-    agent_client, _agent = _login_as(db_session, AGENT_ROLE, email=_email("sam-agent"))
-    end_user_client, _end_user = _login_as(db_session, USER_ROLE, email=_email("alice-enduser"))
-    other_client, _other_user = _login_as(db_session, USER_ROLE, email=_email("tom-baker"))
+def test_tc064_agent_filters_tickets_by_open_status(
+    client: TestClient, db_session: Session
+) -> None:
+    agent_client, _agent = _login_as(client, db_session, AGENT_ROLE, email=_email("sam-agent"))
+    end_user_client, _end_user = _login_as(
+        client, db_session, USER_ROLE, email=_email("alice-enduser")
+    )
+    other_client, _other_user = _login_as(client, db_session, USER_ROLE, email=_email("tom-baker"))
 
     ticket_open = _create_ticket(end_user_client, "Login issue", "Cannot sign in to my account")
     ticket_in_progress = _create_ticket(other_client, "Billing question", "Why is my bill higher")
@@ -208,10 +226,14 @@ def test_tc064_agent_filters_tickets_by_open_status(db_session: Session) -> None
     assert ticket_in_progress["id"] not in ids
 
 
-def test_tc065_agent_filters_tickets_by_in_progress_status(db_session: Session) -> None:
-    agent_client, _agent = _login_as(db_session, AGENT_ROLE, email=_email("sam-agent"))
-    end_user_client, _end_user = _login_as(db_session, USER_ROLE, email=_email("alice-enduser"))
-    other_client, _other_user = _login_as(db_session, USER_ROLE, email=_email("tom-baker"))
+def test_tc065_agent_filters_tickets_by_in_progress_status(
+    client: TestClient, db_session: Session
+) -> None:
+    agent_client, _agent = _login_as(client, db_session, AGENT_ROLE, email=_email("sam-agent"))
+    end_user_client, _end_user = _login_as(
+        client, db_session, USER_ROLE, email=_email("alice-enduser")
+    )
+    other_client, _other_user = _login_as(client, db_session, USER_ROLE, email=_email("tom-baker"))
 
     ticket_open = _create_ticket(end_user_client, "Login issue", "Cannot sign in to my account")
     ticket_in_progress = _create_ticket(other_client, "Billing question", "Why is my bill higher")
@@ -230,9 +252,9 @@ def test_tc065_agent_filters_tickets_by_in_progress_status(db_session: Session) 
 
 
 def test_tc066_filtering_by_an_invalid_status_value_is_rejected(
-    db_session: Session,
+    client: TestClient, db_session: Session
 ) -> None:
-    agent_client, _agent = _login_as(db_session, AGENT_ROLE, email=_email("sam-agent"))
+    agent_client, _agent = _login_as(client, db_session, AGENT_ROLE, email=_email("sam-agent"))
 
     response = agent_client.get(
         "/tickets", params={"status": "Pending", "page": 1, "page_size": 10}
