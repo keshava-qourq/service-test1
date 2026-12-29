@@ -7,249 +7,96 @@
 
 ### ARCH-001 · approved · source: architecture:summary
 
-Service-test1 is a single-tenant help desk SPA + REST API with a background document-processing pipeline and a Pro-gated AI assistant over admin-uploaded documents.
+Single-tenant help desk: React 19 SPA on a separate origin calls a FastAPI REST API, backed by PostgreSQL 16 with pgvector on AWS.
 
-React 19 SPA calls a FastAPI 0.115 API on a separate origin, backed by PostgreSQL 16 with pgvector. Uploads go to S3 and are processed by a Redis-queued RQ worker that extracts/chunks text, embeds locally, and stores vectors in pgvector. Ticket search uses Meilisearch; dashboard counts are cached in Redis; agent replies trigger SendGrid email; Free-to-Pro upgrades use Stripe Checkout test mode. Auth is server-side sessions with an opaque bearer token (required because frontend and API are on separate origins), with RBAC for end-user, agent, admin. Approved, version 1.
+End-users sign up, raise/search tickets, and (on Pro) ask an AI assistant answered from admin-uploaded documents. Uploads go to S3 and are processed in the background by a Redis-queue worker that extracts text, embeds locally, and stores vectors in pgvector. Ticket search is typo-tolerant via Meilisearch; dashboard counts are cached in Redis; agent replies trigger a SendGrid email; Free-to-Pro upgrades run through Stripe Checkout (test mode). Auth is server-side sessions with an opaque bearer token to work across the two origins, with RBAC for end-user, agent and admin.
 
-### ARCH-COMP-FRONTEND · approved · source: architecture:components.frontend
+**Related:** REQ-STACK-001, REQ-SVC-001
 
-React 19 SPA serves sign-in, ticket inbox/thread view, admin document area, AI assistant chat, dashboard and billing screens.
+### ARCH-002 · approved · source: architecture:components
 
-Stores the opaque session token client-side and sends it as `Authorization: Bearer` on every API call. Surfaces live Processing/Ready/Failed states for admin document uploads.
+Eleven components: web SPA, API, document worker, local embedding model, PostgreSQL+pgvector, Redis, Meilisearch, S3, Anthropic, SendGrid, Stripe.
 
-**Related:** ARCH-TECH-FRONTEND
+- frontend: React 19 SPA — sign-in, ticket inbox, threaded view, admin document area, AI chat, dashboard, billing; stores opaque session token, sends Authorization: Bearer.
+- api: FastAPI 0.115 — auth/sessions, RBAC, tickets/replies, attachments, dashboard counts, document upload/management, Meilisearch indexing/search, assistant retrieval/answer orchestration, Stripe flow, job enqueueing.
+- worker: Python RQ worker (same FastAPI codebase) — consumes document jobs, downloads from S3, extracts/chunks text, embeds, stores in pgvector, updates status to Ready/Failed.
+- embeddings: sentence-transformers local model — embeds document chunks and assistant questions on the company's own server.
+- postgres: PostgreSQL 16 + pgvector — users, sessions, tickets, messages, attachments metadata, documents, plan status, email-failure records, and embeddings.
+- redis: Redis 7 — background job queue plus dashboard-count cache.
+- meilisearch: Meilisearch v1.10.3 — typo-tolerant ticket search, scoped to requester.
+- s3: Amazon S3 — encrypted object storage for documents and attachments.
+- anthropic: Claude API — answers from retrieved passages, supports source display.
+- sendgrid: SendGrid API — emails end-user on agent reply.
+- stripe: Stripe API — Checkout (test mode) for Free-to-Pro upgrade.
 
-### ARCH-COMP-API · approved · source: architecture:components.api
+**Related:** REQ-STACK-001, REQ-SVC-001
 
-FastAPI 0.115 REST API is the single backend coordinating auth, tickets, documents, search, the AI assistant, and billing.
+### ARCH-003 · approved · source: architecture:critical_paths
 
-Responsibilities: authentication/sessions, RBAC, tickets and threaded replies, attachments, dashboard counts, document upload/management, Meilisearch indexing/search, AI assistant retrieval/answer orchestration, Stripe upgrade flow, and enqueueing document jobs to Redis.
+Five critical paths define the system's core behavior end to end.
 
-**Related:** ARCH-TECH-BACKEND, ARCH-CRIT-AUTH, ARCH-CRIT-DOCUPLOAD, ARCH-CRIT-ASSISTANT, ARCH-CRIT-REPLY, ARCH-CRIT-SEARCH
+- Sign-up/login/session: bcrypt hash on sign-up, Free end-user created; login issues an opaque server-side session token with expiry; every request validates token, checks active status, enforces RBAC; logout/deactivation revoke sessions.
+- Document upload & embedding: admin uploads PDF/DOCX, API validates type/size, stores in S3, creates Processing record, enqueues Redis job; worker downloads, extracts/chunks, embeds locally, stores in pgvector, marks Ready/Failed.
+- AI assistant retrieval & answer: Pro/agent/admin asks a question; API enforces Pro gate, embeds question locally, runs pgvector similarity search over Ready documents only, passes relevant passages to Anthropic for a sourced answer, or declines without fabricating a source.
+- Agent reply & email: reply appended with identity/timestamp, ticket updated-time changes, search index refreshes; SendGrid emails the end-user; on failure, reply stays saved and failure is recorded.
+- Ticket keyword search: Meilisearch query filtered to the user's own ticket ids, returning typo-tolerant matches or empty-state, never exposing other users' tickets.
 
-### ARCH-COMP-WORKER · approved · source: architecture:components.worker
+**Related:** REQ-FEAT-SIGNIN, REQ-FEAT-DOCS, REQ-FEAT-ASSISTANT, REQ-FEAT-TICKETS, REQ-FEAT-SEARCH
 
-Python RQ worker (same codebase/image as the API) consumes document jobs and performs the background processing pipeline.
+### ARCH-004 · approved · source: architecture:entities
 
-Downloads the file from S3, extracts and chunks PDF/DOCX text, generates embeddings with the local model, stores chunks and vectors in pgvector, and updates document status to Ready or Failed.
+Eight-table relational data model covering accounts, sessions, tickets/messages/attachments, documents/chunks, and email failures.
 
-**Related:** ARCH-CRIT-DOCUPLOAD, ARCH-COMP-REDIS, ARCH-COMP-S3, ARCH-COMP-EMBEDDINGS, ARCH-COMP-POSTGRES
+- users: id, email, password_hash, role, plan, is_active, created_at.
+- sessions: token, user_id, created_at, last_seen_at, expires_at.
+- tickets: id, requester_id, subject, description, status, created_at, updated_at.
+- ticket_messages: id, ticket_id, author_id, body, created_at.
+- attachments: id, ticket_id, message_id, s3_key, filename, content_type, size_bytes, created_at.
+- documents: id, uploaded_by, filename, s3_key, content_type, status, error_message, created_at.
+- document_chunks: id, document_id, chunk_index, passage_text, embedding.
+- email_failures: id, ticket_id, message_id, error, created_at, resolved.
 
-### ARCH-COMP-EMBEDDINGS · approved · source: architecture:components.embeddings
+**Related:** REQ-FEAT-SIGNIN, REQ-FEAT-TICKETS, REQ-FEAT-DOCS
 
-Locally-hosted sentence-transformers model turns document chunks and assistant questions into vectors.
+### ARCH-005 · approved · source: architecture:endpoints
 
-Runs on the company's own server so document text is never sent to an external embedding service -- a stated privacy constraint of this design.
+REST API surface covering auth, users, tickets, documents, dashboard, assistant and billing.
 
-**Related:** ARCH-COMP-WORKER, ARCH-CRIT-ASSISTANT
+- POST /auth/signup, /auth/login, /auth/logout.
+- GET /users, PATCH /users/{id}.
+- POST /tickets, GET /tickets (filter+pagination), GET /tickets/search (typo-tolerant, own tickets), GET /tickets/{id}, POST /tickets/{id}/replies, PATCH /tickets/{id}/status.
+- GET /attachments/{id}/download (time-limited S3 URL).
+- GET /dashboard/counts (cached).
+- POST /documents, GET /documents, POST /documents/{id}/retry, DELETE /documents/{id}.
+- POST /assistant/ask (Ready-documents only, sourced answer or decline).
+- GET /billing/plan, POST /billing/checkout, POST /billing/webhook (Stripe signature verified).
 
-### ARCH-COMP-POSTGRES · approved · source: architecture:components.postgres
+**Related:** REQ-FEAT-SIGNIN, REQ-FEAT-TICKETS, REQ-FEAT-SEARCH, REQ-FEAT-DASHBOARD, REQ-FEAT-DOCS, REQ-FEAT-ASSISTANT, REQ-FEAT-BILLING, REQ-FEAT-APIDOCS
 
-PostgreSQL 16 with pgvector is the single relational and vector store for the whole system.
+### ARCH-006 · approved · source: architecture:deployment_nodes
 
-Holds users, sessions, tickets, threaded messages, attachments metadata, documents, plan status, email-failure records, and document embeddings via pgvector in the same database -- chosen so tickets and the AI search index are backed up together with no separate vector store.
+Seven deployment nodes on AWS: static SPA, API and worker containers, managed Postgres, Redis, Meilisearch and S3.
 
-**Related:** ARCH-TECH-DB, ARCH-DATA-AUTH, ARCH-DATA-TICKETS, ARCH-DATA-DOCS
+- Web SPA: React 19 static build behind S3+CloudFront (or equivalent), separate origin from the API.
+- API service: FastAPI 0.115 under Uvicorn, Python 3.12 container on AWS (ECS/EC2).
+- Worker service: RQ document-processing worker, Python 3.12 container on AWS, shares the API image.
+- PostgreSQL: Amazon RDS PostgreSQL 16 with pgvector, encryption at rest.
+- Redis: redis:7-alpine container (or Amazon ElastiCache).
+- Meilisearch: getmeili/meilisearch:v1.10.3 container on AWS.
+- Amazon S3: bucket for documents/attachments with server-side encryption and TLS.
 
-### ARCH-COMP-REDIS · approved · source: architecture:components.redis
+**Related:** REQ-STACK-001, REQ-SVC-001
 
-Redis 7 serves two roles: background job queue for document processing and cache for dashboard ticket counts.
+### ARCH-007 · approved · source: architecture:technology_decisions
 
-redis:7-alpine container (or Amazon ElastiCache in deployment).
+Rationale and alternatives considered for each approved stack choice.
 
-**Related:** ARCH-CRIT-DOCUPLOAD, ARCH-COMP-WORKER
+- Frontend: React 19 (vs Vue, Svelte) — Vite SPA on a separate origin, reads API base URL from VITE_API_BASE_URL, sends session token as Authorization: Bearer; chosen for live-updating UI needs.
+- Backend: FastAPI 0.115 (vs Django REST Framework, Flask) — coordinates upload/enqueue/local embeddings/pgvector retrieval/Anthropic calls plus clean REST APIs; Python has first-class embedding/AI SDK support.
+- Database: PostgreSQL 16 (vs MySQL, MongoDB) — holds relational data and pgvector embeddings together, single backup, no separate vector store.
+- Cloud: AWS (vs GCP, Azure) — S3 already chosen for documents/attachments, so hosting app, RDS and object storage in one account gives one bill and one set of security controls with encryption at rest/in transit.
 
-### ARCH-COMP-MEILISEARCH · approved · source: architecture:components.meilisearch
-
-Meilisearch v1.10.3 provides a typo-tolerant keyword search index of tickets.
-
-Queried scoped to the requesting end-user's own tickets, never exposing other users' tickets.
-
-**Related:** ARCH-CRIT-SEARCH
-
-### ARCH-COMP-S3 · approved · source: architecture:components.s3
-
-Amazon S3 is the durable, encrypted object store for uploaded help documents and ticket attachments.
-
-Server-side encryption and TLS, per the deployment node description.
-
-**Related:** ARCH-CRIT-DOCUPLOAD
-
-### ARCH-COMP-ANTHROPIC · approved · source: architecture:components.anthropic
-
-Anthropic Claude API answers Pro users' questions from retrieved document passages.
-
-Supports showing the source passage alongside the answer; only called after a pgvector similarity search finds relevant passages.
-
-**Related:** ARCH-CRIT-ASSISTANT
-
-### ARCH-COMP-SENDGRID · approved · source: architecture:components.sendgrid
-
-SendGrid API sends the end-user an email when an agent replies to their ticket.
-
-If the send fails, the reply remains saved and the failure is recorded for follow-up (see email_failures entity).
-
-**Related:** ARCH-CRIT-REPLY
-
-### ARCH-COMP-STRIPE · approved · source: architecture:components.stripe
-
-Stripe hosts Checkout (test mode) for the Free-to-Pro upgrade.
-
-All card data stays with Stripe; the API only starts the Checkout session and receives webhook completion events.
-
-**Related:** ARCH-API-BILLING
-
-### ARCH-CRIT-AUTH · approved · source: architecture:critical_paths.Sign-up, login and session validation
-
-Email/password sign-up and login issue an opaque, server-side session token validated on every request.
-
-Sign-up stores a bcrypt hash and creates a Free end-user. Login verifies the password and issues an opaque session token stored server-side with an expiry. Each request validates the token, checks the account is active, and enforces RBAC. Logout and admin deactivation revoke sessions.
-
-**Related:** ARCH-COMP-API, ARCH-DATA-AUTH, ARCH-API-AUTH
-
-### ARCH-CRIT-DOCUPLOAD · approved · source: architecture:critical_paths.Document upload and background embedding
-
-Admin-uploaded PDF/DOCX files are stored in S3 and processed asynchronously into pgvector embeddings.
-
-API validates type and size, stores the file in S3, creates a Processing document record, and enqueues a Redis job. The worker downloads the file, extracts and chunks text, generates local embeddings, stores chunks and vectors in pgvector, and marks the document Ready or Failed.
-
-**Related:** ARCH-COMP-API, ARCH-COMP-WORKER, ARCH-COMP-S3, ARCH-COMP-REDIS, ARCH-COMP-EMBEDDINGS, ARCH-COMP-POSTGRES, ARCH-API-DOCS
-
-### ARCH-CRIT-ASSISTANT · approved · source: architecture:critical_paths.AI assistant retrieval and answer
-
-A Pro end-user or agent/admin asks a question that is answered only from Ready documents, with a source, or declined.
-
-API enforces the Pro gate, embeds the question locally, runs a pgvector similarity search over Ready documents only; if relevant passages are found they are passed to Anthropic for an answer with sources, otherwise the assistant declines rather than fabricating a source.
-
-**Related:** ARCH-COMP-API, ARCH-COMP-EMBEDDINGS, ARCH-COMP-ANTHROPIC, ARCH-COMP-POSTGRES, ARCH-API-ASSISTANT
-
-### ARCH-CRIT-REPLY · approved · source: architecture:critical_paths.Agent reply and email notification
-
-Agent replies are appended to the ticket thread, the search index refreshes, and the end-user is emailed via SendGrid.
-
-Reply is appended with identity and timestamp; the ticket's updated time changes and the search index refreshes. SendGrid is asked to email the end-user; if the send fails the reply stays saved and the failure is recorded for follow-up.
-
-**Related:** ARCH-COMP-API, ARCH-COMP-SENDGRID, ARCH-COMP-MEILISEARCH, ARCH-DATA-TICKETS, ARCH-API-TICKETS
-
-### ARCH-CRIT-SEARCH · approved · source: architecture:critical_paths.Ticket keyword search with typo tolerance
-
-Signed-in end-users search only their own tickets with typo tolerance via Meilisearch.
-
-API queries Meilisearch filtered to the user's own ticket ids, returning typo-tolerant matches or an empty-state when nothing matches; other users' tickets are never exposed.
-
-**Related:** ARCH-COMP-API, ARCH-COMP-MEILISEARCH, ARCH-API-TICKETS
-
-### ARCH-DATA-AUTH · approved · source: architecture:entities
-
-Auth data model: users and sessions tables back sign-up, login, RBAC and session validation.
-
-users: id, email, password_hash, role, plan, is_active, created_at. sessions: token, user_id, created_at, last_seen_at, expires_at.
-
-**Related:** ARCH-CRIT-AUTH, ARCH-COMP-POSTGRES
-
-### ARCH-DATA-TICKETS · approved · source: architecture:entities
-
-Ticketing data model: tickets, their threaded messages, attachments, and recorded email-send failures.
-
-tickets: id, requester_id, subject, description, status, created_at, updated_at. ticket_messages: id, ticket_id, author_id, body, created_at. attachments: id, ticket_id, message_id, s3_key, filename, content_type, size_bytes, created_at. email_failures: id, ticket_id, message_id, error, created_at, resolved.
-
-**Related:** ARCH-CRIT-REPLY, ARCH-CRIT-SEARCH, ARCH-COMP-POSTGRES
-
-### ARCH-DATA-DOCS · approved · source: architecture:entities
-
-Document/AI data model: documents and their chunks with embeddings, supporting the processing pipeline and assistant retrieval.
-
-documents: id, uploaded_by, filename, s3_key, content_type, status, error_message, created_at. document_chunks: id, document_id, chunk_index, passage_text, embedding.
-
-**Related:** ARCH-CRIT-DOCUPLOAD, ARCH-CRIT-ASSISTANT, ARCH-COMP-POSTGRES
-
-### ARCH-API-AUTH · approved · source: architecture:endpoints
-
-Auth and user-management endpoints: signup, login, logout, and admin user listing/role changes.
-
-POST /auth/signup (rejects already-registered email); POST /auth/login (opaque token in body, generic error on bad credentials, distinct error on deactivated account); POST /auth/logout (revokes current token); GET /users (admin lists email/role/active status); PATCH /users/{id} (admin changes role or deactivates, revoking sessions).
-
-**Related:** ARCH-CRIT-AUTH, ARCH-DATA-AUTH
-
-### ARCH-API-TICKETS · approved · source: architecture:endpoints
-
-Ticket lifecycle endpoints: create, list, search, view, reply, status change, and attachment download.
-
-POST /tickets (raise ticket, created Open); GET /tickets (own for end-user, all for agent/admin; status filter + pagination); GET /tickets/search (typo-tolerant, scoped to own tickets); GET /tickets/{id} (detail + thread, access denied to non-raisers); POST /tickets/{id}/replies (agent reply, triggers SendGrid); PATCH /tickets/{id}/status (Open/In Progress/Resolved/Closed); GET /attachments/{id}/download (time-limited S3 URL, access-checked).
-
-**Related:** ARCH-CRIT-REPLY, ARCH-CRIT-SEARCH, ARCH-DATA-TICKETS
-
-### ARCH-API-DOCS · approved · source: architecture:endpoints
-
-Admin document-management endpoints: upload, list, retry, and delete.
-
-POST /documents (admin uploads PDF/DOCX, stores in S3, creates Processing record, enqueues job); GET /documents (list with name/upload time/status); POST /documents/{id}/retry (re-enqueue a Failed document); DELETE /documents/{id} (removes S3 file, record, and pgvector chunks).
-
-**Related:** ARCH-CRIT-DOCUPLOAD, ARCH-DATA-DOCS
-
-### ARCH-API-ASSISTANT · approved · source: architecture:endpoints
-
-POST /assistant/ask lets a Pro end-user or agent/admin ask a question answered over Ready documents only.
-
-Returns an answer with source document and passage, or declines when no relevant source is found.
-
-**Related:** ARCH-CRIT-ASSISTANT
-
-### ARCH-API-BILLING · approved · source: architecture:endpoints
-
-Billing endpoints expose the caller's plan and drive the Stripe Checkout upgrade flow.
-
-GET /billing/plan (current plan and what Pro unlocks); POST /billing/checkout (starts Stripe Checkout test-mode session, returns redirect URL); POST /billing/webhook (receives Checkout completion events to set account to Pro, verifies Stripe signature).
-
-**Related:** ARCH-COMP-STRIPE
-
-### ARCH-API-DASHBOARD · approved · source: architecture:endpoints
-
-GET /dashboard/counts returns ticket counts by status, served from the Redis cache.
-
-Scoped to the caller's own tickets for end-users and to all tickets for agents/admins, served from the Redis cache within the cache window.
-
-**Related:** ARCH-COMP-REDIS
-
-### ARCH-DEPLOY-001 · approved · source: architecture:deployment_nodes
-
-All-AWS deployment topology: static SPA on its own origin, containerized API/worker, managed Postgres, and containerized Redis/Meilisearch.
-
-Web SPA: React 19 static build behind a web host (AWS S3 + CloudFront or equivalent), separate origin from the API. API service: FastAPI/Uvicorn, Python 3.12 container on AWS (ECS/EC2). Worker service: RQ worker, Python 3.12 container on AWS, shares the API image. PostgreSQL: PostgreSQL 16 + pgvector on Amazon RDS with encryption at rest. Redis: redis:7-alpine container (or Amazon ElastiCache). Meilisearch: getmeili/meilisearch:v1.10.3 container on AWS. S3: bucket for documents and attachments, server-side encryption and TLS.
-
-**Related:** ARCH-COMP-FRONTEND, ARCH-COMP-API, ARCH-COMP-WORKER, ARCH-COMP-POSTGRES, ARCH-COMP-REDIS, ARCH-COMP-MEILISEARCH, ARCH-COMP-S3
-
-### ARCH-TECH-FRONTEND · approved · source: architecture:technology_decisions.Frontend
-
-React 19 chosen over Vue/Svelte for the SPA.
-
-Built as a Vite SPA on a separate origin from the API; handles the live-updating ticket inbox, threaded view, admin Processing/Ready/Failed states and chat assistant. Reads API base URL from VITE_API_BASE_URL and sends the opaque session token as Authorization: Bearer.
-
-**Related:** ARCH-COMP-FRONTEND
-
-### ARCH-TECH-BACKEND · approved · source: architecture:technology_decisions.Backend
-
-FastAPI 0.115 chosen over Django REST Framework/Flask for the backend.
-
-Coordinates the AI and document workflow in Python: upload, enqueue, local embeddings, pgvector retrieval and Anthropic calls, plus ticket/agent/admin REST APIs. Rationale given: the Python ecosystem gives first-class embedding and AI SDK support.
-
-**Related:** ARCH-COMP-API
-
-### ARCH-TECH-DB · approved · source: architecture:technology_decisions.Database
-
-PostgreSQL 16 chosen over MySQL/MongoDB as the single data store.
-
-Holds relational data (users, sessions, tickets, threaded messages, documents, plan status) and document embeddings via pgvector in the same database, so tickets and the AI search index are backed up together with no separate vector store.
-
-**Related:** ARCH-COMP-POSTGRES
-
-### ARCH-TECH-CLOUD · approved · source: architecture:technology_decisions.Cloud
-
-AWS chosen over Google Cloud/Azure as the single cloud provider.
-
-S3 already holds uploaded documents and attachments, so hosting the app, RDS PostgreSQL and object storage in one AWS account gives one bill and one set of security controls, with encryption at rest and in transit for PII in tickets and documents.
-
-**Related:** ARCH-DEPLOY-001, ARCH-COMP-S3
+**Related:** REQ-STACK-001
 <!-- sdlc:auto:end narrative -->
 
 <!-- sdlc:auto:start building-blocks -->
