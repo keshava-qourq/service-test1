@@ -9,7 +9,7 @@ import { useNavigate } from "@/lib/navigate";
 import { DataTable, DataForm } from "@/blocks";
 import { api } from "@/api/client";
 
-const { Button, Input, Label, Tabs, Empty } = UI;
+const { Button, Input, Label, Tabs, Empty, Table, THead, TBody, TR, TH, TD } = UI;
 
 const { Plus, Search, Check, X, FileText, Clock, Trash, Upload, AlertCircle, CheckCircle } = Icons;
 
@@ -23,42 +23,14 @@ const TODAY = "Tuesday 29 December 2026";
 
 const STATUSES = ["Open", "In Progress", "Resolved", "Closed"];
 
-const MY_ROWS = [
-  {
-    id: "TCK-1996",
-    subject: "Laptop keyboard replacement for the Berlin desk",
-    status: "Open",
-    files: "1",
-    updated: "27 Dec 2026, 09:02",
-  },
-  {
-    id: "TCK-1988",
-    subject: "VPN drops on the fourth floor after 18:00",
-    status: "In Progress",
-    files: "0",
-    updated: "22 Dec 2026, 18:40",
-  },
-  {
-    id: "TCK-1974",
-    subject: "Access to the billing dashboard",
-    status: "Closed",
-    files: "2",
-    updated: "15 Dec 2026, 11:17",
-  },
-];
+// Fixed page size for the signed-in end-user's own tickets list (AC-022).
+const MINE_PAGE_SIZE = 10;
 
 const QUEUE_COLUMNS = [
   { key: "id", label: "Ticket" },
   { key: "subject", label: "Subject" },
   { key: "requester", label: "Requester" },
   { key: "status", label: "Status" },
-  { key: "updated", label: "Last updated" },
-];
-const MY_COLUMNS = [
-  { key: "id", label: "Ticket" },
-  { key: "subject", label: "Subject" },
-  { key: "status", label: "Status" },
-  { key: "files", label: "Files" },
   { key: "updated", label: "Last updated" },
 ];
 
@@ -161,7 +133,6 @@ export default function Screen() {
   const [attachments, setAttachments] = React.useState([]);
   const [attachError, setAttachError] = React.useState("");
   const [pool, setPool] = React.useState(0);
-  const [mine, setMine] = React.useState(MY_ROWS);
   const [queue, setQueue] = React.useState([]);
   const [queueState, setQueueState] = React.useState("loading"); // loading | ready | error
   const [flash, setFlash] = React.useState("");
@@ -169,19 +140,44 @@ export default function Screen() {
   const [confirmOut, setConfirmOut] = React.useState(false);
   const [submitError, setSubmitError] = React.useState("");
 
+  // The signed-in end-user's own tickets (AC-020, AC-021, AC-022): loaded from the
+  // server, one page at a time, never from sample data.
+  const [mineItems, setMineItems] = React.useState([]);
+  const [mineTotal, setMineTotal] = React.useState(0);
+  const [minePage, setMinePage] = React.useState(1);
+  const [mineLoad, setMineLoad] = React.useState("loading"); // loading | error | ready
+
   const isMine = tab === "mine";
-  const firstUse = isMine && mine.length === 0;
   const listState = isMine ? "ready" : queueState;
-  const baseRows = isMine ? (firstUse ? [] : mine) : queue;
-  const byStatus = status === "All" ? baseRows : baseRows.filter((r) => r.status === status);
+  const byStatus = status === "All" ? queue : queue.filter((r) => r.status === status);
   const found = searchRows(byStatus, query);
   const visible = found.rows.slice(0, 8);
 
   const counts = STATUSES.reduce((acc, s) => {
-    acc[s] = baseRows.filter((r) => r.status === s).length;
+    acc[s] = queue.filter((r) => r.status === s).length;
     return acc;
   }, {});
   const total = STATUSES.reduce((n, s) => n + counts[s], 0);
+  const minePages = Math.max(1, Math.ceil(mineTotal / MINE_PAGE_SIZE));
+
+  const loadMine = React.useCallback((page) => {
+    setMineLoad("loading");
+    api
+      .GET("/tickets", { params: { query: { page, page_size: MINE_PAGE_SIZE } } })
+      .then(({ data, error }) => {
+        if (error || !data) {
+          setMineLoad("error");
+          return;
+        }
+        setMineItems(data.items);
+        setMineTotal(data.total);
+        setMineLoad("ready");
+      });
+  }, []);
+
+  React.useEffect(() => {
+    if (tab === "mine") loadMine(minePage);
+  }, [tab, minePage, loadMine]);
 
   const loadQueue = React.useCallback(() => {
     setQueueState("loading");
@@ -256,7 +252,6 @@ export default function Screen() {
       files: String(attachments.length),
       updated,
     };
-    setMine([row].concat(mine));
     setQueue([row].concat(queue).slice(0, 8));
     setFlash(
       data.id +
@@ -272,6 +267,8 @@ export default function Screen() {
     setTab("mine");
     setStatus("All");
     setQuery("");
+    setMinePage(1);
+    loadMine(1);
   }
 
   return (
@@ -485,179 +482,302 @@ export default function Screen() {
           </section>
         )}
 
-        {/* Counts ledger */}
-        <section className="mt-10" aria-labelledby="counts-heading">
-          <div className="flex flex-wrap items-baseline justify-between gap-3">
-            <h2 id="counts-heading" className="text-2xl" style={{ fontFamily: brand.fontHeading }}>
-              {isMine ? "My tickets by status" : "All tickets by status"}
-            </h2>
-            <p className="flex items-center gap-2 text-xs" style={{ color: brand.neutralColor }}>
-              <Clock size={13} aria-hidden="true" />
-              {fresh ? "Counts recomputed just now" : "Counts served from cache, 4 minutes old"}
-              <button
-                type="button"
-                onClick={() => setFresh(true)}
-                className="underline underline-offset-4 focus:outline-none focus-visible:outline focus-visible:outline-[3px]"
-                style={{ outlineColor: brand.accentColor, color: brand.primaryColor }}
-              >
-                Recompute
-              </button>
-            </p>
-          </div>
-
-          {listState === "loading" ? (
-            <div
-              className="mt-4 grid grid-cols-2 gap-[3px] md:grid-cols-5"
-              style={{ ...HARD, backgroundColor: brand.primaryColor }}
-              aria-busy="true"
-            >
-              {[0, 1, 2, 3, 4].map((i) => (
-                <div
-                  key={i}
-                  className="h-[104px] animate-pulse"
-                  style={{ backgroundColor: brand.backgroundColor, opacity: 0.6 }}
-                />
-              ))}
-            </div>
-          ) : listState === "error" ? (
-            <div className="mt-4 p-6" style={HARD}>
-              <h3
-                className="flex items-center gap-2 text-lg"
+        {/* Counts ledger (ticket queue only; the end-user's own list has no breakdown) */}
+        {!isMine && (
+          <section className="mt-10" aria-labelledby="counts-heading">
+            <div className="flex flex-wrap items-baseline justify-between gap-3">
+              <h2
+                id="counts-heading"
+                className="text-2xl"
                 style={{ fontFamily: brand.fontHeading }}
               >
-                <AlertCircle size={18} aria-hidden="true" /> The ticket queue did not load
-              </h3>
-              <p className="mt-3 max-w-xl text-sm" style={{ color: brand.neutralColor }}>
-                Something went wrong fetching the tickets. Your search text and filter are kept.
+                All tickets by status
+              </h2>
+              <p className="flex items-center gap-2 text-xs" style={{ color: brand.neutralColor }}>
+                <Clock size={13} aria-hidden="true" />
+                {fresh ? "Counts recomputed just now" : "Counts served from cache, 4 minutes old"}
+                <button
+                  type="button"
+                  onClick={() => setFresh(true)}
+                  className="underline underline-offset-4 focus:outline-none focus-visible:outline focus-visible:outline-[3px]"
+                  style={{ outlineColor: brand.accentColor, color: brand.primaryColor }}
+                >
+                  Recompute
+                </button>
               </p>
-              <Button
-                className="mt-5"
-                onClick={() => loadQueue()}
-                style={{
-                  borderRadius: 0,
-                  backgroundColor: brand.primaryColor,
-                  color: brand.backgroundColor,
-                }}
+            </div>
+
+            {listState === "loading" ? (
+              <div
+                className="mt-4 grid grid-cols-2 gap-[3px] md:grid-cols-5"
+                style={{ ...HARD, backgroundColor: brand.primaryColor }}
+                aria-busy="true"
               >
-                Try again
-              </Button>
-            </div>
-          ) : (
-            <div
-              className="mt-4 grid grid-cols-2 gap-[3px] md:grid-cols-5"
-              style={{ ...HARD, backgroundColor: brand.primaryColor }}
-            >
-              <CountCell
-                label="All"
-                value={total}
-                selected={status === "All"}
-                onSelect={() => setStatus("All")}
-              />
-              {STATUSES.map((s) => (
+                {[0, 1, 2, 3, 4].map((i) => (
+                  <div
+                    key={i}
+                    className="h-[104px] animate-pulse"
+                    style={{ backgroundColor: brand.backgroundColor, opacity: 0.6 }}
+                  />
+                ))}
+              </div>
+            ) : listState === "error" ? (
+              <div className="mt-4 p-6" style={HARD}>
+                <h3
+                  className="flex items-center gap-2 text-lg"
+                  style={{ fontFamily: brand.fontHeading }}
+                >
+                  <AlertCircle size={18} aria-hidden="true" /> The ticket queue did not load
+                </h3>
+                <p className="mt-3 max-w-xl text-sm" style={{ color: brand.neutralColor }}>
+                  Something went wrong fetching the tickets. Your search text and filter are kept.
+                </p>
+                <Button
+                  className="mt-5"
+                  onClick={() => loadQueue()}
+                  style={{
+                    borderRadius: 0,
+                    backgroundColor: brand.primaryColor,
+                    color: brand.backgroundColor,
+                  }}
+                >
+                  Try again
+                </Button>
+              </div>
+            ) : (
+              <div
+                className="mt-4 grid grid-cols-2 gap-[3px] md:grid-cols-5"
+                style={{ ...HARD, backgroundColor: brand.primaryColor }}
+              >
                 <CountCell
-                  key={s}
-                  label={s}
-                  value={counts[s]}
-                  selected={status === s}
-                  onSelect={() => setStatus(status === s ? "All" : s)}
+                  label="All"
+                  value={total}
+                  selected={status === "All"}
+                  onSelect={() => setStatus("All")}
                 />
-              ))}
-            </div>
-          )}
-        </section>
+                {STATUSES.map((s) => (
+                  <CountCell
+                    key={s}
+                    label={s}
+                    value={counts[s]}
+                    selected={status === s}
+                    onSelect={() => setStatus(status === s ? "All" : s)}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+        )}
 
         {/* List */}
-        {listState !== "error" && (
-          <section className="mt-10" aria-labelledby="list-heading">
-            <h2 id="list-heading" className="sr-only">
-              Ticket list
-            </h2>
-            <Tabs
-              tabs={[
-                { key: "queue", label: "Ticket queue" },
-                { key: "mine", label: "My tickets" },
-              ]}
-              active={tab}
-              onChange={switchTab}
-            />
+        <section className="mt-10" aria-labelledby="list-heading">
+          <h2 id="list-heading" className="sr-only">
+            Ticket list
+          </h2>
+          <Tabs
+            tabs={[
+              { key: "queue", label: "Ticket queue" },
+              { key: "mine", label: "My tickets" },
+            ]}
+            active={tab}
+            onChange={switchTab}
+          />
 
-            <div className="mt-6 p-5 sm:p-6" style={HARD}>
-              <div
-                className="flex flex-wrap items-end justify-between gap-4 border-b-[3px] pb-5"
-                style={{ borderColor: brand.primaryColor }}
-              >
-                <div className="w-full max-w-sm">
-                  <Label htmlFor="ticket-search">
-                    {isMine ? "Search my tickets" : "Search the queue"}
-                  </Label>
-                  <div className="relative mt-2">
-                    <Search
-                      size={15}
-                      aria-hidden="true"
-                      className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
-                    />
-                    <Input
-                      id="ticket-search"
-                      value={query}
-                      onChange={(e) => setQuery(e.target.value)}
-                      placeholder="receipt, invoice, Marta"
-                      className="pl-9"
-                      style={{
-                        borderRadius: 0,
-                        borderWidth: 3,
-                        borderColor: brand.primaryColor,
-                        backgroundColor: brand.backgroundColor,
-                      }}
-                    />
-                  </div>
-                  <p className="mt-2 text-xs" style={{ color: brand.neutralColor }}>
-                    Small typos still match.
-                  </p>
-                </div>
-                <p
-                  className={MONO_LABEL}
-                  style={{ color: brand.neutralColor, fontVariantNumeric: "tabular-nums" }}
+          <div className="mt-6 p-5 sm:p-6" style={HARD}>
+            {isMine ? (
+              <>
+                <div
+                  className="flex flex-wrap items-end justify-between gap-4 border-b-[3px] pb-5"
+                  style={{ borderColor: brand.primaryColor }}
                 >
-                  {status === "All" ? "All statuses" : status} / {found.rows.length} shown
-                  {!isMine && status === "All" && !query ? " of " + total : ""}
-                </p>
-              </div>
+                  <div>
+                    <h3 className={MONO_LABEL} style={{ color: brand.neutralColor }}>
+                      My tickets
+                    </h3>
+                    <p className="mt-2 text-sm" style={{ color: brand.neutralColor }}>
+                      Most recently updated first.
+                    </p>
+                  </div>
+                  {mineLoad === "ready" && mineItems.length > 0 && (
+                    <p
+                      className={MONO_LABEL}
+                      style={{ color: brand.neutralColor, fontVariantNumeric: "tabular-nums" }}
+                    >
+                      {mineTotal} ticket{mineTotal === 1 ? "" : "s"}
+                    </p>
+                  )}
+                </div>
 
-              {found.corrections.length > 0 && (
-                <p className="desk-in mt-5 text-sm" style={{ color: brand.neutralColor }}>
-                  Typo-tolerant match:{" "}
-                  {found.corrections.map((c, i) => (
-                    <span key={c.from}>
-                      {i > 0 ? ", " : ""}&ldquo;{c.from}&rdquo; matched &ldquo;{c.to}&rdquo;
-                    </span>
-                  ))}
-                  .
-                </p>
-              )}
-
-              <div className="mt-5">
-                {firstUse ? (
-                  <Empty
-                    title="You have not raised a ticket yet"
-                    description="When something breaks, write it down here. An agent picks it up from the queue and you get an email when they reply."
-                    action={
+                <div className="mt-5">
+                  {mineLoad === "loading" ? (
+                    <div className="space-y-2" aria-busy="true">
+                      {[0, 1, 2].map((i) => (
+                        <div
+                          key={i}
+                          className="h-10 animate-pulse"
+                          style={{ backgroundColor: brand.primaryColor, opacity: 0.15 }}
+                        />
+                      ))}
+                    </div>
+                  ) : mineLoad === "error" ? (
+                    <div className="p-6" style={HARD}>
+                      <h3
+                        className="flex items-center gap-2 text-lg"
+                        style={{ fontFamily: brand.fontHeading }}
+                      >
+                        <AlertCircle size={18} aria-hidden="true" /> Your tickets did not load
+                      </h3>
+                      <p className="mt-3 max-w-xl text-sm" style={{ color: brand.neutralColor }}>
+                        The request for your tickets failed. Try again.
+                      </p>
                       <Button
-                        onClick={() => {
-                          setFormOpen(true);
-                        }}
+                        className="mt-5"
+                        onClick={() => loadMine(minePage)}
                         style={{
                           borderRadius: 0,
-                          backgroundColor: brand.accentColor,
+                          backgroundColor: brand.primaryColor,
                           color: brand.backgroundColor,
                         }}
                       >
-                        <Plus size={15} aria-hidden="true" /> Raise a ticket
+                        Try again
                       </Button>
-                    }
-                  />
-                ) : (
+                    </div>
+                  ) : mineItems.length === 0 ? (
+                    <Empty
+                      title="You have not raised a ticket yet"
+                      description="When something breaks, write it down here. An agent picks it up from the queue and you get an email when they reply."
+                      action={
+                        <Button
+                          onClick={() => setFormOpen(true)}
+                          style={{
+                            borderRadius: 0,
+                            backgroundColor: brand.accentColor,
+                            color: brand.backgroundColor,
+                          }}
+                        >
+                          <Plus size={15} aria-hidden="true" /> Raise a ticket
+                        </Button>
+                      }
+                    />
+                  ) : (
+                    <>
+                      <Table>
+                        <THead>
+                          <TR>
+                            <TH>Subject</TH>
+                            <TH>Status</TH>
+                            <TH>Last updated</TH>
+                          </TR>
+                        </THead>
+                        <TBody>
+                          {mineItems.map((t) => (
+                            <TR
+                              key={t.id}
+                              className="cursor-pointer"
+                              onClick={() => navigate("ticket-detail")}
+                            >
+                              <TD>{t.subject}</TD>
+                              <TD>{t.status}</TD>
+                              <TD style={{ fontVariantNumeric: "tabular-nums" }}>
+                                {new Date(t.updatedAt).toLocaleString("en-GB", {
+                                  day: "2-digit",
+                                  month: "short",
+                                  year: "numeric",
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })}
+                              </TD>
+                            </TR>
+                          ))}
+                        </TBody>
+                      </Table>
+                      <nav
+                        aria-label="Pages"
+                        className="mt-4 flex items-center justify-between gap-4 text-xs"
+                        style={{ color: brand.neutralColor }}
+                      >
+                        <span>
+                          Page {minePage} of {minePages}
+                        </span>
+                        <span className="flex gap-2">
+                          <Button
+                            variant="secondary"
+                            disabled={minePage <= 1}
+                            onClick={() => setMinePage((p) => Math.max(1, p - 1))}
+                            style={{ borderRadius: 0 }}
+                          >
+                            Previous
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            disabled={minePage >= minePages}
+                            onClick={() => setMinePage((p) => Math.min(minePages, p + 1))}
+                            style={{ borderRadius: 0 }}
+                          >
+                            Next
+                          </Button>
+                        </span>
+                      </nav>
+                    </>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                <div
+                  className="flex flex-wrap items-end justify-between gap-4 border-b-[3px] pb-5"
+                  style={{ borderColor: brand.primaryColor }}
+                >
+                  <div className="w-full max-w-sm">
+                    <Label htmlFor="ticket-search">Search the queue</Label>
+                    <div className="relative mt-2">
+                      <Search
+                        size={15}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
+                      />
+                      <Input
+                        id="ticket-search"
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                        placeholder="receipt, invoice, Marta"
+                        className="pl-9"
+                        style={{
+                          borderRadius: 0,
+                          borderWidth: 3,
+                          borderColor: brand.primaryColor,
+                          backgroundColor: brand.backgroundColor,
+                        }}
+                      />
+                    </div>
+                    <p className="mt-2 text-xs" style={{ color: brand.neutralColor }}>
+                      Small typos still match.
+                    </p>
+                  </div>
+                  <p
+                    className={MONO_LABEL}
+                    style={{ color: brand.neutralColor, fontVariantNumeric: "tabular-nums" }}
+                  >
+                    {status === "All" ? "All statuses" : status} / {found.rows.length} shown
+                    {status === "All" && !query ? " of " + total : ""}
+                  </p>
+                </div>
+
+                {found.corrections.length > 0 && (
+                  <p className="desk-in mt-5 text-sm" style={{ color: brand.neutralColor }}>
+                    Typo-tolerant match:{" "}
+                    {found.corrections.map((c, i) => (
+                      <span key={c.from}>
+                        {i > 0 ? ", " : ""}&ldquo;{c.from}&rdquo; matched &ldquo;{c.to}&rdquo;
+                      </span>
+                    ))}
+                    .
+                  </p>
+                )}
+
+                <div className="mt-5">
                   <DataTable
-                    columns={isMine ? MY_COLUMNS : QUEUE_COLUMNS}
+                    columns={QUEUE_COLUMNS}
                     rows={visible}
                     pageSize={8}
                     state={
@@ -672,20 +792,20 @@ export default function Screen() {
                     }
                     onRowClick={() => navigate("ticket-detail")}
                   />
-                )}
-              </div>
+                </div>
 
-              {!isMine && listState === "ready" && visible.length > 0 && (
-                <p
-                  className="mt-4 text-xs"
-                  style={{ color: brand.neutralColor, fontVariantNumeric: "tabular-nums" }}
-                >
-                  Most recently updated first. Showing {visible.length} of {total} tickets.
-                </p>
-              )}
-            </div>
-          </section>
-        )}
+                {listState === "ready" && visible.length > 0 && (
+                  <p
+                    className="mt-4 text-xs"
+                    style={{ color: brand.neutralColor, fontVariantNumeric: "tabular-nums" }}
+                  >
+                    Most recently updated first. Showing {visible.length} of {total} tickets.
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+        </section>
       </div>
     </div>
   );

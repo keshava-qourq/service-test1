@@ -21,8 +21,13 @@ async function openForm() {
   await userEvent.click(screen.getByRole("button", { name: "Raise a ticket" }));
 }
 
+async function openMyTickets() {
+  await userEvent.click(screen.getByRole("button", { name: "My tickets" }));
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(api.GET).mockResolvedValue(apiOk({ items: [], total: 0 }));
 });
 
 describe("Ticket queue", () => {
@@ -178,5 +183,98 @@ describe("Raise a ticket", () => {
     expect(
       await screen.findByText("Something went wrong creating your ticket. Try again."),
     ).toBeInTheDocument();
+  });
+});
+
+describe("My tickets list", () => {
+  it("[AC-020] shows only my own tickets with subject, status and last-updated, most recently updated first", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        items: [
+          {
+            id: "TCK-3002",
+            subject: "VPN drops after 18:00",
+            status: "In Progress",
+            requesterEmail: "dana.okonkwo@northlight.co.uk",
+            updatedAt: "2026-12-29T09:30:00Z",
+          },
+          {
+            id: "TCK-3001",
+            subject: "Laptop keyboard replacement",
+            status: "Open",
+            requesterEmail: "dana.okonkwo@northlight.co.uk",
+            updatedAt: "2026-12-28T11:00:00Z",
+          },
+        ],
+        total: 2,
+      }),
+    );
+
+    renderScreen();
+    await openMyTickets();
+
+    const firstRow = await screen.findByText("VPN drops after 18:00");
+    expect(firstRow).toBeInTheDocument();
+    expect(screen.getByText("Laptop keyboard replacement")).toBeInTheDocument();
+    expect(screen.getAllByText("In Progress").length).toBeGreaterThan(0);
+
+    const rows = screen.getAllByRole("row");
+    // header row plus the two ticket rows, most recently updated first
+    expect(rows[1]).toHaveTextContent("VPN drops after 18:00");
+    expect(rows[2]).toHaveTextContent("Laptop keyboard replacement");
+
+    expect(vi.mocked(api.GET)).toHaveBeenCalledWith(
+      "/tickets",
+      expect.objectContaining({ params: { query: { page: 1, page_size: 10 } } }),
+    );
+  });
+
+  it("[AC-021] shows an empty-state message inviting me to raise a ticket when I have none", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiOk({ items: [], total: 0 }));
+
+    renderScreen();
+    await openMyTickets();
+
+    expect(await screen.findByText("You have not raised a ticket yet")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /Raise a ticket/ }).length).toBeGreaterThan(0);
+  });
+
+  it("[AC-022] paginates the list at a fixed page size", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        items: [
+          {
+            id: "TCK-3001",
+            subject: "Laptop keyboard replacement",
+            status: "Open",
+            requesterEmail: "dana.okonkwo@northlight.co.uk",
+            updatedAt: "2026-12-28T11:00:00Z",
+          },
+        ],
+        total: 25,
+      }),
+    );
+
+    renderScreen();
+    await openMyTickets();
+
+    expect(await screen.findByText("Page 1 of 3")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+
+    expect(await screen.findByText("Page 2 of 3")).toBeInTheDocument();
+    expect(vi.mocked(api.GET)).toHaveBeenLastCalledWith(
+      "/tickets",
+      expect.objectContaining({ params: { query: { page: 2, page_size: 10 } } }),
+    );
+  });
+
+  it("[AC-020] shows the server's error when the list fails to load", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiError({}, 500));
+
+    renderScreen();
+    await openMyTickets();
+
+    expect(await screen.findByText("Your tickets did not load")).toBeInTheDocument();
   });
 });
