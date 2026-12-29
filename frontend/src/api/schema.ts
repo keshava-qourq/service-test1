@@ -106,6 +106,23 @@ export interface paths {
         patch: operations["update_user_users__user_id__patch"];
         trace?: never;
     };
+    "/tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Ticket */
+        post: operations["create_ticket_tickets_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -206,6 +223,43 @@ export interface components {
             /** Token */
             token: string;
             user: components["schemas"]["AuthUser"];
+        };
+        /**
+         * TicketCreateRequest
+         * @description POST /tickets body: the subject and description an end-user raises a ticket with.
+         *
+         *     Both must be non-empty (AC-016); attachments are optional and not modelled yet, as
+         *     no endpoint of this story accepts files.
+         */
+        TicketCreateRequest: {
+            /** Subject */
+            subject: string;
+            /** Description */
+            description: string;
+        };
+        /**
+         * TicketResponse
+         * @description POST /tickets success: the created ticket, Open and linked to its requester (AC-015).
+         */
+        TicketResponse: {
+            /** Id */
+            id: string;
+            /** Subject */
+            subject: string;
+            /** Description */
+            description: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "Open" | "In Progress" | "Resolved" | "Closed";
+            /** Requesterid */
+            requesterId: string;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
         };
         /**
          * UserListResponse
@@ -485,6 +539,46 @@ export interface operations {
             };
             /** @description No such user. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_ticket_tickets_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TicketCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketResponse"];
+                };
+            };
+            /** @description Sign in first, or your session has expired. */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

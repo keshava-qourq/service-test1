@@ -5,6 +5,7 @@ generated route returns until it has been implemented. Every model is an ApiMode
 so its JSON uses camelCase names (app/api_model.py).
 """
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import Field
@@ -102,3 +103,30 @@ class UserUpdateRequest(ApiModel):
 
     role: UserRole | None = None
     is_active: bool | None = None
+
+
+# The ticket's lifecycle status (US-006). Created as Open; later stories add the other
+# transitions, but the field is declared here so every response already carries it.
+TicketStatus = Literal["Open", "In Progress", "Resolved", "Closed"]
+
+
+class TicketCreateRequest(ApiModel):
+    """POST /tickets body: the subject and description an end-user raises a ticket with.
+
+    Both must be non-empty (AC-016); attachments are optional and not modelled yet, as
+    no endpoint of this story accepts files.
+    """
+
+    subject: str = Field(min_length=1)
+    description: str = Field(min_length=1)
+
+
+class TicketResponse(ApiModel):
+    """POST /tickets success: the created ticket, Open and linked to its requester (AC-015)."""
+
+    id: str
+    subject: str
+    description: str
+    status: TicketStatus
+    requester_id: str
+    created_at: datetime
